@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Server half: MapMobs (monster positions for the MapHack). Everything else is in ../../Directory.Build.props. -->
+  <ItemGroup>
+    <Compile Remove="client\**" />
+    <None Remove="client\**" />
+    <!-- Beside the server DLL as client-settings.json: copied to the client folder at load (FilthyCheaterMod.CopyClientSettings). -->
+    <None Include="client\settings.json" Link="client-settings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(LeceSdk)')">
+    <ProjectReference Include="client\filthy-cheater-mod.Client.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

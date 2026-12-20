@@ -1,0 +1,27 @@
+{
+  "id": "filthy-cheater-mod",
+  "name": "Filthy Cheater Mod",
+  "description": "Cheats for LocalExile. MapHack (F9, needs LECE): map outline, trace lines to waypoints, exits and bosses, monsters and packs on the map.",
+  "author": "Woofeddd & LootSloot",
+  "version": "0.1.0",
+  "compatibleClientVersions": [
+    "0.9.1-beta"
+  ],
+  "kind": "feature",
+  "depends": [
+    "Game"
+  ],
+  "nativeClient": {
+    "required": false,
+    "sdkVersionRange": ">=1.6.0 <2.0.0",
+    "supportedBuilds": [
+      "3.29.3d",
+      "3.29.3c"
+    ],
+    "assembly": "filthy-cheater-mod.Client.dll",
+    "depends": [],
+    "overlays": [],
+    "replaces": [],
+    "rawAccess": false
+  }
+}
