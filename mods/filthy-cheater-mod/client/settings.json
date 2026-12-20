@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "title": "Filthy Cheater: MapHack",
+  "title": "Filthy Cheater Mod",
   "settings": {
     "mapHack": {
       "type": "bool",
@@ -122,6 +122,29 @@
       },
       "applies": "live"
     },
+    "mapIcons": {
+      "type": "bool",
+      "default": true,
+      "label": "Map Icons",
+      "description": "Colored glyphs for every minimap icon of the area: shrines, strongboxes, essences, breaches, rituals, expeditions and other league mechanics, waypoints and exits. Names on the large map (Tab).",
+      "category": "Map Icons",
+      "when": {
+        "mapHack": true
+      },
+      "applies": "live"
+    },
+    "hiddenIcons": {
+      "type": "bool",
+      "default": true,
+      "label": "Reveal Hidden Icons",
+      "description": "Also shows the icons the game hides until you discover them.",
+      "category": "Map Icons",
+      "when": {
+        "mapHack": true,
+        "mapIcons": true
+      },
+      "applies": "live"
+    },
     "redStarLoot": {
       "type": "bool",
       "default": true,
@@ -139,6 +162,161 @@
       "label": "Toggle Hotkey",
       "description": "Quick toggle key (e.g. F9, F10, Home) via LECE passthrough hotkeys.",
       "category": "General",
+      "applies": "live"
+    },
+    "autoKeys": {
+      "type": "bool",
+      "default": false,
+      "label": "Enable Auto Keys",
+      "description": "Presses keys for you by the rules below. Never in town or hideout, while chat has focus or while dead. A green line top left shows it is on.",
+      "category": "Auto Keys",
+      "applies": "live"
+    },
+    "autoKeysHotkey": {
+      "type": "string",
+      "default": "F10",
+      "label": "Auto Keys Toggle Hotkey",
+      "description": "Turns Auto Keys on and off (e.g. F10).",
+      "category": "Auto Keys",
+      "applies": "live"
+    },
+    "lifeKey": {
+      "type": "string",
+      "default": "1",
+      "label": "Life Flask Key",
+      "description": "Key of your life flask. Empty: off.",
+      "category": "Auto Keys",
+      "when": {
+        "autoKeys": true
+      },
+      "applies": "live"
+    },
+    "lifeBelow": {
+      "type": "integer",
+      "default": 50,
+      "min": 0,
+      "max": 99,
+      "label": "Life Flask Below %",
+      "description": "Presses the life flask key when life (of unreserved life) is below this.",
+      "category": "Auto Keys",
+      "when": {
+        "autoKeys": true
+      },
+      "applies": "live"
+    },
+    "manaKey": {
+      "type": "string",
+      "default": "2",
+      "label": "Mana Flask Key",
+      "description": "Key of your mana flask. Empty: off.",
+      "category": "Auto Keys",
+      "when": {
+        "autoKeys": true
+      },
+      "applies": "live"
+    },
+    "manaBelow": {
+      "type": "integer",
+      "default": 25,
+      "min": 0,
+      "max": 99,
+      "label": "Mana Flask Below %",
+      "description": "Presses the mana flask key when mana (of unreserved mana) is below this.",
+      "category": "Auto Keys",
+      "when": {
+        "autoKeys": true
+      },
+      "applies": "live"
+    },
+    "utilityKeys": {
+      "type": "string",
+      "default": "",
+      "label": "Utility Flask Keys",
+      "description": "Flask keys 1-5 for utility flasks, e.g. \"3 4 5\" (the key is the flask's slot). Pressed when its effect is gone and an enemy is near.",
+      "category": "Auto Keys",
+      "when": {
+        "autoKeys": true
+      },
+      "applies": "live"
+    },
+    "buffKeys": {
+      "type": "string",
+      "default": "",
+      "label": "Buff Skills",
+      "description": "key=buff id, e.g. \"T=blood_rage, R=steelskin\": pressed when that buff is missing and an enemy is near.",
+      "category": "Auto Keys",
+      "when": {
+        "autoKeys": true
+      },
+      "applies": "live"
+    },
+    "castKeys": {
+      "type": "string",
+      "default": "",
+      "label": "Timed Skills",
+      "description": "key=seconds, e.g. \"Q=4, W=8\": pressed every N seconds while a rare or unique enemy is near.",
+      "category": "Auto Keys",
+      "when": {
+        "autoKeys": true
+      },
+      "applies": "live"
+    },
+    "combatRange": {
+      "type": "integer",
+      "default": 60,
+      "min": 10,
+      "max": 200,
+      "label": "Enemy Range (cells)",
+      "description": "How near an enemy must be for utility flasks, buff skills and timed skills.",
+      "category": "Auto Keys",
+      "when": {
+        "autoKeys": true
+      },
+      "applies": "live"
+    },
+    "chickenBelow": {
+      "type": "integer",
+      "default": 0,
+      "min": 0,
+      "max": 95,
+      "label": "Chicken Below % Life",
+      "description": "Leaves to character select (/exit) when life drops below this. 0: off.",
+      "category": "Auto Keys",
+      "when": {
+        "autoKeys": true
+      },
+      "applies": "live"
+    },
+    "healthBars": {
+      "type": "bool",
+      "default": true,
+      "label": "Life Bars",
+      "description": "Life bars over rare and unique enemies; uniques with name and percent.",
+      "category": "Combat & Run Info",
+      "applies": "live"
+    },
+    "eliteList": {
+      "type": "bool",
+      "default": true,
+      "label": "Elite List",
+      "description": "Top left: the rare and unique enemies near you with life and distance in cells.",
+      "category": "Combat & Run Info",
+      "applies": "live"
+    },
+    "dpsMeter": {
+      "type": "bool",
+      "default": true,
+      "label": "DPS Meter",
+      "description": "Life the enemies around you lose per second (your minions' damage included, energy shield not), peak and total in this area.",
+      "category": "Combat & Run Info",
+      "applies": "live"
+    },
+    "runInfo": {
+      "type": "bool",
+      "default": true,
+      "label": "Run Info",
+      "description": "Area name, time in the area, kills and experience per hour (since the game started).",
+      "category": "Combat & Run Info",
       "applies": "live"
     }
   }

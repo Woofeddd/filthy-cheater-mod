@@ -77,6 +77,8 @@ internal static class MapHack
         public bool MobPacks = true;
         public byte MobMinRarity;
         public bool RedStarLoot = true;
+        public bool MapIcons = true;
+        public bool HiddenIcons = true;
         public string Hotkey = "F9";
         public ushort HotkeyVk = 0x78; // VK_F9
 
@@ -92,11 +94,13 @@ internal static class MapHack
 
     private sealed class Controller : IDisposable
     {
-        private const int MaxTraceTargets = 12;
+        private const int MaxTraceTargets = 6;
         private const long MobRefreshIntervalMs = 100;
         private const long TargetRefreshIntervalMs = 500;
-        private const long PathRefreshIntervalMs = 500;
-        private const float PathRecomputeMoveCells = 10f;
+        // Paths are recomputed when the player moved, the targets changed, or as a slow fallback; never while standing still.
+        private const long PathRefreshIntervalMs = 3000;
+        private const long PathMinIntervalMs = 250;
+        private const float PathRecomputeMoveCells = 4f;
         private const long LargeMapProbeIntervalMs = 200;
         private const long SettingsPollIntervalMs = 1000;
         private const long ServerSnapshotStaleMs = 3500;
@@ -144,6 +148,8 @@ internal static class MapHack
         private float _lastPathPlayerGx = float.NaN;
         private float _lastPathPlayerGy = float.NaN;
         private long _lastPathLaunchMs;
+        private bool _targetsChanged;
+        private double _pathMsLast;
         private long _lastTargetRefreshMs;
 
         // Mobs & packs (refreshed every 100 ms, never clustered per frame).
@@ -161,6 +167,12 @@ internal static class MapHack
         private volatile bool _filterReloaded;
         private MapTarget[] _loot = [];
         private long _lastLootRefreshMs;
+
+        // Map icons (minimap icons of the whole area, hidden ones too, plus strongbox chests), refreshed every 500 ms.
+        private const long IconRefreshIntervalMs = 500;
+        private MapIcon[] _icons = [];
+        private long _lastIconRefreshMs;
+        private readonly Dictionary<uint, string?> _strongboxCache = [];
 
         // Phase 2 server monster snapshot state.
         private readonly Lock _serverGate = new();
@@ -307,6 +319,9 @@ internal static class MapHack
             _displayNameCache.Clear();
             _redStarCache.Clear();
             _loot = [];
+            _icons = [];
+            _strongboxCache.Clear();
+            _lastIconRefreshMs = 0;
             _lastLootRefreshMs = 0;
             _lastPathPlayerGx = float.NaN;
             _lastPathPlayerGy = float.NaN;
@@ -341,6 +356,8 @@ internal static class MapHack
                     MobPacks = ReadBool(raw, "mobPacks", defaultValue: true),
                     MobMinRarity = ParseRarity(ReadString(raw, "mobMinRarity", "normal")),
                     RedStarLoot = ReadBool(raw, "redStarLoot", defaultValue: true),
+                    MapIcons = ReadBool(raw, "mapIcons", defaultValue: true),
+                    HiddenIcons = ReadBool(raw, "hiddenIcons", defaultValue: true),
                     Hotkey = ReadString(raw, "hotkey", "F9"),
                 };
                 next.HotkeyVk = ParseVirtualKey(next.Hotkey, out string normalizedKey);
@@ -487,6 +504,12 @@ internal static class MapHack
                 RefreshTargets(s.TraceTargetMask, playerGx, playerGy, playerWz);
             }
 
+            if (s.MapIcons && now - _lastIconRefreshMs >= IconRefreshIntervalMs)
+            {
+                _lastIconRefreshMs = now;
+                RefreshIcons(s.HiddenIcons, playerWz);
+            }
+
             if (s.RedStarLoot && now - _lastLootRefreshMs >= LootRefreshIntervalMs)
             {
                 _lastLootRefreshMs = now;
@@ -500,11 +523,13 @@ internal static class MapHack
                 float dpy = playerGy - _lastPathPlayerGy;
                 bool movedFar = float.IsNaN(_lastPathPlayerGx) || (dpx * dpx + dpy * dpy >= PathRecomputeMoveCells * PathRecomputeMoveCells);
                 bool timerDue = now - _lastPathLaunchMs >= PathRefreshIntervalMs;
-                if ((movedFar || timerDue) && Interlocked.CompareExchange(ref _pathJobRunning, 1, 0) == 0)
+                bool spaced = now - _lastPathLaunchMs >= PathMinIntervalMs;
+                if ((movedFar || timerDue || _targetsChanged) && spaced && Interlocked.CompareExchange(ref _pathJobRunning, 1, 0) == 0)
                 {
                     _lastPathPlayerGx = playerGx;
                     _lastPathPlayerGy = playerGy;
                     _lastPathLaunchMs = now;
+                    _targetsChanged = false;
                     LaunchPathfindingTask(_walkGrid, _targets, playerGx, playerGy, playerWz);
                 }
             }
@@ -534,6 +559,11 @@ internal static class MapHack
                 if (s.Reveal && _contours.Length > 0)
                 {
                     MapHackDraw.DrawReveal(ui, in proj, _contours);
+                }
+
+                if (s.MapIcons && _icons.Length > 0)
+                {
+                    MapIcons.Draw(ui, in proj, _icons);
                 }
 
                 if (s.TraceLines && s.TraceTargetMask != 0)
@@ -751,53 +781,7 @@ internal static class MapHack
             _packs = buildPacks ? MapHackDraw.ClusterMobs(sorted, playerGx, playerGy) : [];
         }
 
-        private bool IsHostileMonster(WorldEntitySnapshot e)
-        {
-            if (_hostileCache.TryGetValue(e.EntityId, out bool cached)) return cached;
-
-            bool hostile = true;
-            if (IsFriendlyMetadata(e.MetadataPath))
-            {
-                hostile = false;
-            }
-            else
-            {
-                WorldEntityExtraInfo? extra = _context.Game.World.GetEntityExtra(e.EntityId);
-                if (extra is not null)
-                {
-                    // LocalExile team contract: Team==1 is hostile; bit 15 (0x8000) is AlliedMinion;
-                    // Team==0 is player/friendly; Team==70 is mercenary.
-                    uint flags = extra.TeamFlags;
-                    hostile = (flags & 0x8000u) == 0 && (flags & 0x7FFFu) == 1u;
-                }
-            }
-
-            if (_hostileCache.Count > 4096) _hostileCache.Clear();
-            _hostileCache[e.EntityId] = hostile;
-            return hostile;
-        }
-
-        private static bool IsFriendlyMetadata(string? path)
-        {
-            if (string.IsNullOrEmpty(path)) return false;
-            return path.Contains("Metadata/Characters/", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("Metadata/NPC/", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("Minion", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("Totem", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("Summoned", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("RaisedZombie", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("RaisedSkeleton", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("AnimatedWeapon", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("AnimatedArmour", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("Mercenary", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("Companion", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("Mirage", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("Decoy", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("Brand", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("/Pets/", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("/Traps/", StringComparison.OrdinalIgnoreCase)
-                || path.Contains("/Mines/", StringComparison.OrdinalIgnoreCase);
-        }
+        private bool IsHostileMonster(WorldEntitySnapshot e) => Monsters.IsHostile(_context.Game.World, e, _hostileCache);
 
         private static bool IsBossMetadata(string? path)
         {
@@ -887,7 +871,64 @@ internal static class MapHack
             int take = Math.Min(found.Count, MaxTraceTargets);
             var trimmed = new MapTarget[take];
             for (int i = 0; i < take; i++) trimmed[i] = found[i];
+            if (!SameTargets(_targets, trimmed)) _targetsChanged = true;
             _targets = trimmed;
+        }
+
+        private void RefreshIcons(bool includeHidden, float playerWz)
+        {
+            var found = new List<MapIcon>(64);
+            IReadOnlyList<MinimapIconInfo> icons = _context.Game.Terrain.GetMinimapIcons();
+            for (int i = 0; i < icons.Count; i++)
+            {
+                MinimapIconInfo icon = icons[i];
+                if (string.IsNullOrEmpty(icon.IconId) || (icon.IsHidden && !includeHidden)) continue;
+                if (!MapIcons.TryClassify(icon.IconId, out MapIconKind kind, out string label)) continue;
+                float gx = icon.GridX, gy = icon.GridY;
+                float wx = icon.WorldX != 0f ? icon.WorldX : gx * MapHackPath.GridToWorld;
+                float wy = icon.WorldY != 0f ? icon.WorldY : gy * MapHackPath.GridToWorld;
+                if (gx == 0f && gy == 0f && (wx != 0f || wy != 0f))
+                {
+                    gx = wx / MapHackPath.GridToWorld;
+                    gy = wy / MapHackPath.GridToWorld;
+                }
+                MapIcons.AddDeduped(found, new MapIcon(kind, label, gx, gy, wx, wy, SampleHeight(gx, gy, playerWz)));
+            }
+
+            // Strongboxes among the chests the client knows (named: "Arcanist's Strongbox"); opened ones drop out.
+            IReadOnlyList<WorldEntitySnapshot> chests = _context.Game.World.GetEntities(new WorldEntityQuery(
+                RequiredKind: WorldEntityKind.Chest, ExcludedKind: WorldEntityKind.ClientOnly));
+            for (int i = 0; i < chests.Count; i++)
+            {
+                WorldEntitySnapshot c = chests[i];
+                if (!_strongboxCache.TryGetValue(c.EntityId, out string? name))
+                {
+                    WorldEntityExtraInfo? extra = _context.Game.World.GetEntityExtra(c.EntityId);
+                    name = extra is { IsStrongbox: true, IsDestroyed: false }
+                        ? (string.IsNullOrWhiteSpace(extra.DisplayName) ? "Strongbox" : extra.DisplayName.Trim())
+                        : null;
+                    // Only "not a strongbox" is final; an unopened one is asked again so it drops out once opened.
+                    if (name is null) _strongboxCache[c.EntityId] = null;
+                }
+                if (name is null) continue;
+                float wx = c.Position.X != 0f ? c.Position.X : c.GridX * MapHackPath.GridToWorld;
+                float wy = c.Position.Y != 0f ? c.Position.Y : c.GridY * MapHackPath.GridToWorld;
+                MapIcons.AddDeduped(found, new MapIcon(MapIconKind.Strongbox, name, c.GridX, c.GridY, wx, wy,
+                    c.Position.Z != 0f ? c.Position.Z : SampleHeight(c.GridX, c.GridY, playerWz)));
+            }
+            if (_strongboxCache.Count > 4096) _strongboxCache.Clear();
+            _icons = [.. found];
+        }
+
+        // Same kinds at (nearly) the same cells: a moving boss within 3 cells does not restart the path search.
+        private static bool SameTargets(MapTarget[] a, MapTarget[] b)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i].Kind != b[i].Kind || MathF.Abs(a[i].Gx - b[i].Gx) > 3f || MathF.Abs(a[i].Gy - b[i].Gy) > 3f) return false;
+            }
+            return true;
         }
 
         private void RefreshRedStarLoot(float playerGx, float playerGy, float playerWz, long now)
@@ -1158,6 +1199,7 @@ internal static class MapHack
                 try
                 {
                     if (ct.IsCancellationRequested) return;
+                    long pathStart = Stopwatch.GetTimestamp();
 
                     var results = new MapHackPath.TracePath[targetsSnapshot.Length];
                     for (int i = 0; i < targetsSnapshot.Length; i++)
@@ -1187,6 +1229,7 @@ internal static class MapHack
                     {
                         _tracePaths = results;
                     }
+                    _pathMsLast = Stopwatch.GetElapsedTime(pathStart).TotalMilliseconds;
                 }
                 catch
                 {
@@ -1296,6 +1339,23 @@ internal static class MapHack
                 ReloadSettings();
             }
 
+            ui.SeparatorText("Map Icons");
+
+            bool mapIcons = s.MapIcons;
+            if (ui.Checkbox("Map Icons (shrines, strongboxes, essences, league mechanics)", ref mapIcons))
+            {
+                _context.Settings.SetRawValue("mapIcons", mapIcons);
+                ReloadSettings();
+            }
+
+            bool hiddenIcons = s.HiddenIcons;
+            if (ui.Checkbox("Reveal hidden icons (before you discover them)", ref hiddenIcons))
+            {
+                _context.Settings.SetRawValue("hiddenIcons", hiddenIcons);
+                ReloadSettings();
+                _lastIconRefreshMs = 0;
+            }
+
             ui.SeparatorText("Loot");
 
             bool redStarLoot = s.RedStarLoot;
@@ -1336,7 +1396,7 @@ internal static class MapHack
             string p2Str = hasServerSnap ? $"active ({serverMobCount} mobs)" : (_serverSubscribed ? "waiting" : "off");
             ui.TextDisabled($"Area: {(_areaId.Length > 0 ? _areaId : "-")} | Mode: {modeStr} | Phase 2: {p2Str}");
             ui.TextDisabled(FormattableString.Invariant(
-                $"Render: {_drawMsLast:0.00} ms (avg {_drawMsAvg:0.00} ms, peak {_drawMsPeak:0.00} ms) | FPS: {_lastOverlayFps:0.0}"));
+                $"Render: {_drawMsLast:0.00} ms (avg {_drawMsAvg:0.00} ms, peak {_drawMsPeak:0.00} ms) | FPS: {_lastOverlayFps:0.0} | Paths: {_pathMsLast:0.0} ms (background)"));
             ui.TextDisabled($"Contours: {_contours.Length} | Targets: {_targets.Length} | Mobs: {_mobs.Length} | Packs: {_packs.Length}");
             string starCodes = _redStarCodes is null ? "not calibrated" : string.Join("/", _redStarCodes);
             ui.TextDisabled($"Red Star loot: {_loot.Length} | filter codes: {starCodes}");
@@ -1368,12 +1428,14 @@ internal static class MapHack
                 w.WriteNumber("mobs", _mobs.Length);
                 w.WriteNumber("packs", _packs.Length);
                 w.WriteNumber("redStarLoot", _loot.Length);
+                w.WriteNumber("icons", _icons.Length);
                 w.WriteBoolean("phase2Active", p2Active);
                 w.WriteNumber("phase2Mobs", p2Count);
                 w.WriteNumber("drawMsLast", Math.Round(_drawMsLast, 3));
                 w.WriteNumber("drawMsAvg", Math.Round(_drawMsAvg, 3));
                 w.WriteNumber("drawMsPeak", Math.Round(_drawMsPeak, 3));
                 w.WriteNumber("fps", Math.Round(_lastOverlayFps, 1));
+                w.WriteNumber("pathMsLast", Math.Round(_pathMsLast, 2));
                 w.WriteEndObject();
             }
             return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
@@ -1396,34 +1458,17 @@ internal static class MapHack
             MobDisplay = src.MobDisplay,
             MobPacks = src.MobPacks,
             MobMinRarity = src.MobMinRarity,
+            MapIcons = src.MapIcons,
+            HiddenIcons = src.HiddenIcons,
             Hotkey = src.Hotkey,
             HotkeyVk = src.HotkeyVk,
         };
 
-        private static bool ReadBool(IReadOnlyDictionary<string, object?> raw, string key, bool defaultValue)
-        {
-            if (!TryGetCaseInsensitive(raw, key, out object? val) || val is null) return defaultValue;
-            return val switch
-            {
-                bool b => b,
-                JsonElement je when je.ValueKind is JsonValueKind.True or JsonValueKind.False => je.GetBoolean(),
-                string str when bool.TryParse(str, out bool parsed) => parsed,
-                int i => i != 0,
-                long l => l != 0,
-                _ => defaultValue,
-            };
-        }
+        private static bool ReadBool(IReadOnlyDictionary<string, object?> raw, string key, bool defaultValue) =>
+            RawSettings.Bool(raw, key, defaultValue);
 
-        private static string ReadString(IReadOnlyDictionary<string, object?> raw, string key, string defaultValue)
-        {
-            if (!TryGetCaseInsensitive(raw, key, out object? val) || val is null) return defaultValue;
-            return val switch
-            {
-                string str when !string.IsNullOrWhiteSpace(str) => str.Trim(),
-                JsonElement je when je.ValueKind == JsonValueKind.String => je.GetString()?.Trim() ?? defaultValue,
-                _ => val.ToString()?.Trim() ?? defaultValue,
-            };
-        }
+        private static string ReadString(IReadOnlyDictionary<string, object?> raw, string key, string defaultValue) =>
+            RawSettings.String(raw, key, defaultValue);
 
         private static byte ReadTargetMask(IReadOnlyDictionary<string, object?> raw, string key)
         {
@@ -1495,20 +1540,8 @@ internal static class MapHack
             _ => 0,
         };
 
-        private static bool TryGetCaseInsensitive(IReadOnlyDictionary<string, object?> raw, string key, out object? value)
-        {
-            if (raw.TryGetValue(key, out value)) return true;
-            foreach (KeyValuePair<string, object?> kv in raw)
-            {
-                if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase))
-                {
-                    value = kv.Value;
-                    return true;
-                }
-            }
-            value = null;
-            return false;
-        }
+        private static bool TryGetCaseInsensitive(IReadOnlyDictionary<string, object?> raw, string key, out object? value) =>
+            RawSettings.TryGet(raw, key, out value);
 
         internal static ushort ParseVirtualKey(string? text, out string normalized)
         {

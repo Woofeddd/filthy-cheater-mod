@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Asserts for the client's pure logic (rule parsing, key names, icon kinds, number format): dotnet run -c Release. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>FilthyCheater.Client</RootNamespace>
+    <OutputPath>bin\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Not the server assemblies of Directory.Build.props: only the client SDK. -->
+    <Reference Remove="@(Reference)" />
+    <Reference Include="LocalExile.Client.Sdk" HintPath="$(LeceSdk)" />
+    <None Remove="mod.json" />
+    <Compile Include="..\..\mods\filthy-cheater-mod\client\*.cs" />
+  </ItemGroup>
+</Project>

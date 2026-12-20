@@ -1,9 +1,9 @@
 {
   "id": "filthy-cheater-mod",
   "name": "Filthy Cheater Mod",
-  "description": "Cheats for LocalExile. MapHack (F9, needs LECE): map outline, trace lines to waypoints, exits and bosses, monsters and packs on the map.",
+  "description": "Cheats for LocalExile, with LECE: MapHack (F9) with map icons, Auto Keys (F10: auto flasks, buff and timed skills, chicken), life bars, elite list, DPS meter and run info.",
   "author": "Woofeddd & LootSloot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "compatibleClientVersions": [
     "0.9.1-beta"
   ],
