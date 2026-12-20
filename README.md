@@ -13,3 +13,17 @@ dotnet build mods/filthy-cheater-mod -c Release -p:LocalExileRoot=<LocalExile fo
 
 Builds the server half into `<LocalExile>\Mods\Binaries\filthy-cheater-mod\` and, when the LECE SDK is there
 (`-p:LeceSdk=<path>`), the client half into `<LocalExile>\Client\Mods\filthy-cheater-mod\`.
+
+## Install
+
+Waypoint: Mods > Browse, or "Another mod repository" with `github.com/Woofeddd/filthy-cheater-mod`. For the MapHack turn
+LECE on in Waypoint -> Settings -> LECE first.
+
+## Release
+
+```
+scripts/package-release.ps1 -LocalExileRoot <LocalExile folder>
+```
+
+Builds `release/filthy-cheater-mod-<version>.zip` (+ `.sha256`): attach it to a full GitHub release tagged
+`filthy-cheater-mod-v<version>` on the commit whose `mod.json` and `mods.json` carry that version.
