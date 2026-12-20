@@ -85,6 +85,22 @@ internal static class MapIcons
         ("Quest", MapIconKind.Quest, "Quest"),
     ];
 
+    /// <summary>Setting names of the kinds ("shrine", "strongbox", ...), in MapIconKind order.</summary>
+    public static readonly string[] KindKeys = [.. Enum.GetNames<MapIconKind>().Select(n => n.ToLowerInvariant())];
+
+    /// <summary>Bit per kind from the chosen names; not set means every kind.</summary>
+    public static uint Mask(IReadOnlyList<string>? names)
+    {
+        if (names is null) return uint.MaxValue;
+        uint mask = 0;
+        foreach (string n in names)
+        {
+            int i = Array.IndexOf(KindKeys, n.Trim().ToLowerInvariant());
+            if (i >= 0) mask |= 1u << i;
+        }
+        return mask;
+    }
+
     public static bool TryClassify(string iconId, out MapIconKind kind, out string label)
     {
         foreach (var (key, k, l) in Rules)
@@ -111,7 +127,7 @@ internal static class MapIcons
         list.Add(icon);
     }
 
-    public static void Draw(IOverlayDraw ui, in MapHackDraw.FrameProjector proj, ReadOnlySpan<MapIcon> icons)
+    public static void Draw(IOverlayDraw ui, in MapHackDraw.FrameProjector proj, ReadOnlySpan<MapIcon> icons, float scale, bool labels)
     {
         float w = proj.ScreenW, h = proj.ScreenH;
         bool large = proj.LargeMapMode;
@@ -124,13 +140,13 @@ internal static class MapIcons
             drawn++;
 
             var (glyph, col) = Style[(int)icon.Kind];
-            float r = glyph.Length > 1 ? 9f : 7.5f;
+            float r = (glyph.Length > 1 ? 9f : 7.5f) * scale;
             ui.DrawCircle(sx, sy, r + 1.6f, ColOutline, filled: true, segments: 14);
             ui.DrawCircle(sx, sy, r, col, filled: true, segments: 14);
-            ui.DrawText(sx - glyph.Length * 3.2f, sy - 6.5f, ColText, glyph, 0.9f);
+            ui.DrawText(sx - glyph.Length * 3.2f * scale, sy - 6.5f * scale, ColText, glyph, 0.9f * scale);
 
             // Names only on the large map: in the world view the glyphs alone keep the screen readable.
-            if (large && icon.Label.Length > 0)
+            if (labels && large && icon.Label.Length > 0)
             {
                 float lx = sx + r + 4f, ly = sy - 8f;
                 float lw = icon.Label.Length * 6.8f + 8f;

@@ -48,6 +48,22 @@ internal static class RawSettings
         };
     }
 
+    /// <summary>A multi-choice value as names (JSON array, list, or comma-separated text); null when it is not set.</summary>
+    public static IReadOnlyList<string>? List(IReadOnlyDictionary<string, object?> raw, string key)
+    {
+        if (!TryGet(raw, key, out object? val) || val is null) return null;
+        const StringSplitOptions Clean = StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries;
+        return val switch
+        {
+            JsonElement { ValueKind: JsonValueKind.Array } je =>
+                [.. je.EnumerateArray().Where(i => i.ValueKind == JsonValueKind.String).Select(i => i.GetString()!)],
+            JsonElement { ValueKind: JsonValueKind.String } je => je.GetString()!.Split(',', Clean),
+            string str => str.Split(',', Clean),
+            System.Collections.IEnumerable items => [.. items.Cast<object?>().Select(i => i?.ToString() ?? string.Empty)],
+            _ => null,
+        };
+    }
+
     public static bool TryGet(IReadOnlyDictionary<string, object?> raw, string key, out object? value)
     {
         if (raw.TryGetValue(key, out value)) return true;

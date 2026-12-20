@@ -13,9 +13,12 @@ internal sealed class Combat : IDisposable
 {
     const long SampleMs = 100;
     const float TrackCells = 150f; // enemies farther away are neither tracked for damage nor shown
-    const int MaxBars = 40, MaxElites = 8;
+    const int MaxBars = 40;
+    static readonly string[] BarRarityKeys = ["magic", "rare", "unique"];
+    static readonly ItemRarity[] BarRarities = [ItemRarity.Magic, ItemRarity.Rare, ItemRarity.Unique];
 
-    sealed record Switches(bool HealthBars, bool EliteList, bool DpsMeter, bool RunInfo)
+    sealed record Switches(bool HealthBars, bool EliteList, bool DpsMeter, bool RunInfo,
+        ItemRarity BarRarity, int EliteMax, int PanelX, int PanelY)
     {
         public bool Any => HealthBars || EliteList || DpsMeter || RunInfo;
     }
@@ -29,6 +32,7 @@ internal sealed class Combat : IDisposable
     static readonly uint ColLife = OverlayColors.Rgba(220, 40, 40, 240);
     static readonly uint ColRare = OverlayColors.Rgba(255, 224, 64, 255);
     static readonly uint ColUnique = OverlayColors.Rgba(255, 132, 34, 255);
+    static readonly uint ColMagic = OverlayColors.Rgba(96, 174, 255, 242);
 
     readonly IClientContext _context;
     readonly IDisposable _renderer;
@@ -69,12 +73,55 @@ internal sealed class Combat : IDisposable
 
     void OnSettingsChanged() => _on = Read();
 
+    /// <summary>The Combat &amp; Info tab of the Filthy Cheater menu.</summary>
+    public void DrawSettings(IOverlayDraw ui)
+    {
+        Switches on = _on;
+        Toggle("healthBars", "Life bars over rares and uniques", on.HealthBars);
+        Toggle("eliteList", "Elite list (rares and uniques near you)", on.EliteList);
+        Toggle("dpsMeter", "DPS meter (life lost by enemies per second, peak, total)", on.DpsMeter);
+        Toggle("runInfo", "Run info (area, time, kills, XP per hour)", on.RunInfo);
+        ui.TextDisabled("Shown in maps and areas, not in town or hideout.");
+
+        ui.SeparatorText("Customize");
+        int rarityIdx = Math.Max(0, Array.IndexOf(BarRarities, on.BarRarity));
+        ui.SetNextItemWidth(140f);
+        if (ui.Combo("Life bars from rarity", ref rarityIdx, ["Magic", "Rare", "Unique"])) Set("barRarity", BarRarityKeys[rarityIdx]);
+        Slider("eliteMax", "Elite list length", on.EliteMax, 1, 20);
+        Slider("panelX", "Panel position X", on.PanelX, 0, 3840);
+        Slider("panelY", "Panel position Y", on.PanelY, 0, 2160);
+        if (on.DpsMeter || on.RunInfo)
+        {
+            ui.Text($"Now: DPS {Short(_dps)}, peak {Short(_peakDps)}, kills {_kills}, XP/h {Short(_xpPerHour)}");
+        }
+
+        void Toggle(string key, string label, bool value)
+        {
+            if (ui.Checkbox(label, ref value)) Set(key, value);
+        }
+
+        void Slider(string key, string label, int value, int min, int max)
+        {
+            ui.SetNextItemWidth(200f);
+            if (ui.SliderInt(label, ref value, min, max)) Set(key, value);
+        }
+
+        void Set(string key, object value)
+        {
+            _context.Settings.SetRawValue(key, value);
+            _on = Read();
+        }
+    }
+
     Switches Read()
     {
         IReadOnlyDictionary<string, object?> raw = _context.Settings.GetRawValues();
         return new Switches(
             RawSettings.Bool(raw, "healthBars", true), RawSettings.Bool(raw, "eliteList", true),
-            RawSettings.Bool(raw, "dpsMeter", true), RawSettings.Bool(raw, "runInfo", true));
+            RawSettings.Bool(raw, "dpsMeter", true), RawSettings.Bool(raw, "runInfo", true),
+            BarRarities[Math.Max(0, Array.IndexOf(BarRarityKeys, RawSettings.String(raw, "barRarity", "rare").ToLowerInvariant()))],
+            Math.Clamp(RawSettings.Int(raw, "eliteMax", 8), 1, 20),
+            Math.Clamp(RawSettings.Int(raw, "panelX", 8), 0, 3840), Math.Clamp(RawSettings.Int(raw, "panelY", 34), 0, 2160));
     }
 
     void Sample(IGameServices game, WorldEntitySnapshot player, long now)
@@ -112,7 +159,8 @@ internal sealed class Combat : IDisposable
                 if (before > 0 && life == 0) _kills++;
             }
             hp[e.EntityId] = life;
-            if (life > 0 && e.Rarity is ItemRarity.Rare or ItemRarity.Unique)
+            // Magic ones too: the life bars may be set to start at magic; the elite list takes rare and up.
+            if (life > 0 && e.Rarity is ItemRarity.Magic or ItemRarity.Rare or ItemRarity.Unique)
             {
                 elites.Add(new Elite(e.EntityId, Name(game.World, e), e.Rarity, life, e.MaxHp, e.GridX, e.GridY, e.Position, MathF.Sqrt(d2)));
             }
@@ -168,10 +216,10 @@ internal sealed class Combat : IDisposable
         ui.BeginScreenDraw(OverlayDrawLayer.Background);
         try
         {
-            if (on.HealthBars) DrawBars(ui, game, player);
-            float y = 34f;
+            if (on.HealthBars) DrawBars(ui, game, player, on.BarRarity);
+            float y = on.PanelY;
             if (on.RunInfo || on.DpsMeter) y = DrawPanel(ui, on, now, y);
-            if (on.EliteList) DrawElites(ui, y);
+            if (on.EliteList) DrawElites(ui, on.PanelX, y, on.EliteMax);
         }
         finally
         {
@@ -179,7 +227,7 @@ internal sealed class Combat : IDisposable
         }
     }
 
-    void DrawBars(IOverlayDraw ui, IGameServices game, WorldEntitySnapshot player)
+    void DrawBars(IOverlayDraw ui, IGameServices game, WorldEntitySnapshot player, ItemRarity minRarity)
     {
         Elite[] elites = _elites;
         if (elites.Length == 0) return;
@@ -193,17 +241,18 @@ internal sealed class Combat : IDisposable
 
         foreach (Elite e in elites)
         {
+            if (e.Rarity < minRarity) continue;
             // The live position, not the 100 ms sample: the bar sticks to the monster.
             WorldPosition3D pos = game.World.GetEntityPosition(e.Id) ?? e.Pos;
             if (!proj.TryProject(e.Gx, e.Gy, pos.X, pos.Y, pos.Z, out float sx, out float sy)) continue;
             if (sx < 0 || sy < 0 || sx > w || sy > h) continue;
-            bool unique = e.Rarity == ItemRarity.Unique;
-            float bw = unique ? 110f : 70f, bh = unique ? 9f : 6f;
+            bool unique = e.Rarity == ItemRarity.Unique, magic = e.Rarity == ItemRarity.Magic;
+            float bw = unique ? 110f : magic ? 50f : 70f, bh = unique ? 9f : magic ? 4f : 6f;
             float x0 = sx - bw / 2, y0 = sy - (unique ? 110f : 80f);
             float frac = e.MaxHp > 0 ? Math.Clamp(e.Hp / (float)e.MaxHp, 0f, 1f) : 0f;
             ui.DrawRect(x0 - 1, y0 - 1, x0 + bw + 1, y0 + bh + 1, ColBarBg, filled: true);
             ui.DrawRect(x0, y0, x0 + bw * frac, y0 + bh, ColLife, filled: true);
-            ui.DrawRect(x0 - 1, y0 - 1, x0 + bw + 1, y0 + bh + 1, unique ? ColUnique : ColRare, filled: false, thickness: 1f);
+            ui.DrawRect(x0 - 1, y0 - 1, x0 + bw + 1, y0 + bh + 1, unique ? ColUnique : magic ? ColMagic : ColRare, filled: false, thickness: 1f);
             if (unique) ui.DrawText(x0, y0 - 16f, ColUnique, $"{e.Name}  {frac * 100:0}%", 0.9f);
         }
     }
@@ -224,24 +273,24 @@ internal sealed class Combat : IDisposable
         }
         float width = 12f + lines.Max(l => l.Text.Length) * 6.6f;
         float height = 6f + lines.Count * 16f;
-        ui.DrawRect(8f, y, 8f + width, y + height, ColPanel, filled: true, rounding: 3f);
-        for (int i = 0; i < lines.Count; i++) ui.DrawText(14f, y + 4f + i * 16f, lines[i].Col, lines[i].Text, 0.9f);
+        float x = on.PanelX;
+        ui.DrawRect(x, y, x + width, y + height, ColPanel, filled: true, rounding: 3f);
+        for (int i = 0; i < lines.Count; i++) ui.DrawText(x + 6f, y + 4f + i * 16f, lines[i].Col, lines[i].Text, 0.9f);
         return y + height + 6f;
     }
 
-    void DrawElites(IOverlayDraw ui, float y)
+    void DrawElites(IOverlayDraw ui, float x, float y, int max)
     {
-        Elite[] elites = _elites;
-        int n = Math.Min(elites.Length, MaxElites);
-        for (int i = 0; i < n; i++)
+        Elite[] elites = [.. _elites.Where(e => e.Rarity >= ItemRarity.Rare).Take(max)];
+        for (int i = 0; i < elites.Length; i++)
         {
             Elite e = elites[i];
             float frac = e.MaxHp > 0 ? Math.Clamp(e.Hp / (float)e.MaxHp, 0f, 1f) : 0f;
             float top = y + i * 18f;
-            ui.DrawRect(8f, top, 208f, top + 15f, ColBarBg, filled: true, rounding: 2f);
-            ui.DrawRect(8f, top, 8f + 200f * frac, top + 15f, OverlayColors.Rgba(120, 20, 20, 200), filled: true, rounding: 2f);
+            ui.DrawRect(x, top, x + 200f, top + 15f, ColBarBg, filled: true, rounding: 2f);
+            ui.DrawRect(x, top, x + 200f * frac, top + 15f, OverlayColors.Rgba(120, 20, 20, 200), filled: true, rounding: 2f);
             string name = e.Name.Length > 22 ? e.Name[..22] : e.Name;
-            ui.DrawText(12f, top, e.Rarity == ItemRarity.Unique ? ColUnique : ColRare, $"{name} {frac * 100:0}% {e.Cells:0}", 0.85f);
+            ui.DrawText(x + 4f, top, e.Rarity == ItemRarity.Unique ? ColUnique : ColRare, $"{name} {frac * 100:0}% {e.Cells:0}", 0.85f);
         }
     }
 

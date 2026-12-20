@@ -16,3 +16,6 @@ MapIcons.AddDeduped(list, new MapIcon(MapIconKind.Shrine, "Shrine", 12, 11, 0, 0
 MapIcons.AddDeduped(list, new MapIcon(MapIconKind.Essence, "Essence", 12, 11, 0, 0, 0));
 Check(list.Count == 2, "same kind within 3 cells is one icon");
 Check(Combat.Short(950) == "950" && Combat.Short(12_345) == "12.3k" && Combat.Short(2_500_000) == "2.50M", "short numbers");
+Check(MapIcons.Mask(null) == uint.MaxValue, "no icon kinds set means all");
+Check(MapIcons.Mask(["shrine", "Strongbox", "nope"]) == ((1u << (int)MapIconKind.Shrine) | (1u << (int)MapIconKind.Strongbox)), "icon kind names to mask");
+Check(MapIcons.KindKeys.Length == Enum.GetValues<MapIconKind>().Length && MapIcons.KindKeys[0] == "waypoint", "one setting name per icon kind");

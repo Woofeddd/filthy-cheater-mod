@@ -67,6 +67,17 @@ internal static class MapHack
     internal static ushort ParseVirtualKey(string? text, out string normalized) =>
         Controller.ParseVirtualKey(text, out normalized);
 
+    /// <summary>The MapHack tab of the Filthy Cheater menu.</summary>
+    public static void DrawSettings(IOverlayDraw ui)
+    {
+        Controller? c = _instance;
+        if (c is null) ui.TextDisabled("MapHack not loaded.");
+        else c.DrawSettingsContent(ui);
+    }
+
+    /// <summary>The MapHack toggle key's name, for the menu's hotkey line.</summary>
+    public static string HotkeyName => _instance?.HotkeyName ?? "F9";
+
     private sealed class SettingsSnapshot
     {
         public bool MapHack;
@@ -79,6 +90,10 @@ internal static class MapHack
         public bool RedStarLoot = true;
         public bool MapIcons = true;
         public bool HiddenIcons = true;
+        public uint IconMask = uint.MaxValue;
+        public float IconScale = 1f;
+        public bool IconLabels = true;
+        public int MaxTargets = 6;
         public string Hotkey = "F9";
         public ushort HotkeyVk = 0x78; // VK_F9
 
@@ -94,7 +109,6 @@ internal static class MapHack
 
     private sealed class Controller : IDisposable
     {
-        private const int MaxTraceTargets = 6;
         private const long MobRefreshIntervalMs = 100;
         private const long TargetRefreshIntervalMs = 500;
         // Paths are recomputed when the player moved, the targets changed, or as a slow fallback; never while standing still.
@@ -187,7 +201,6 @@ internal static class MapHack
         private float _largeMapZoom = 1.0f;
         private long _lastLargeMapProbeMs;
         private long _lastSettingsPollMs;
-        private bool _settingsWindowOpen = true;
         private string _hotkeyInput = "F9";
 
         // Live render telemetry (displayed in Insert settings menu and control action).
@@ -213,7 +226,6 @@ internal static class MapHack
 
             _disposables.Add(_context.Net.On<MapMobsSnapshot>(OnServerMobsSnapshot, "MapMobsSnapshot"));
             _disposables.Add(_overlay.RegisterRenderer("filthy-cheater.maphack", DrawOverlay, priority: 15, drawWhenHidden: true));
-            _disposables.Add(_overlay.RegisterRenderer("filthy-cheater.maphack.menu", DrawSettingsWindow, priority: 49, drawWhenHidden: false));
             _disposables.Add(_overlay.RegisterControlAction("filthy-cheater-mod", "maphack_status", HandleStatusAction));
 
             SyncServerSubscription(force: false);
@@ -358,6 +370,10 @@ internal static class MapHack
                     RedStarLoot = ReadBool(raw, "redStarLoot", defaultValue: true),
                     MapIcons = ReadBool(raw, "mapIcons", defaultValue: true),
                     HiddenIcons = ReadBool(raw, "hiddenIcons", defaultValue: true),
+                    IconMask = FilthyCheater.Client.MapIcons.Mask(RawSettings.List(raw, "iconKinds")),
+                    IconScale = Math.Clamp(RawSettings.Int(raw, "iconSize", 100), 50, 200) / 100f,
+                    IconLabels = ReadBool(raw, "iconLabels", defaultValue: true),
+                    MaxTargets = Math.Clamp(RawSettings.Int(raw, "maxTraceTargets", 6), 1, 12),
                     Hotkey = ReadString(raw, "hotkey", "F9"),
                 };
                 next.HotkeyVk = ParseVirtualKey(next.Hotkey, out string normalizedKey);
@@ -372,6 +388,8 @@ internal static class MapHack
                     _lastTargetRefreshMs = 0;
                     _lastPathLaunchMs = 0;
                 }
+                if (prev.IconMask != next.IconMask || prev.HiddenIcons != next.HiddenIcons) _lastIconRefreshMs = 0;
+                if (prev.MaxTargets != next.MaxTargets) _lastTargetRefreshMs = 0;
                 if (prev.MobMinRarity != next.MobMinRarity || prev.MobPacks != next.MobPacks || prev.MobDisplay != next.MobDisplay)
                 {
                     _lastMobRefreshMs = 0;
@@ -507,7 +525,7 @@ internal static class MapHack
             if (s.MapIcons && now - _lastIconRefreshMs >= IconRefreshIntervalMs)
             {
                 _lastIconRefreshMs = now;
-                RefreshIcons(s.HiddenIcons, playerWz);
+                RefreshIcons(s.HiddenIcons, s.IconMask, playerWz);
             }
 
             if (s.RedStarLoot && now - _lastLootRefreshMs >= LootRefreshIntervalMs)
@@ -563,7 +581,7 @@ internal static class MapHack
 
                 if (s.MapIcons && _icons.Length > 0)
                 {
-                    MapIcons.Draw(ui, in proj, _icons);
+                    MapIcons.Draw(ui, in proj, _icons, s.IconScale, s.IconLabels);
                 }
 
                 if (s.TraceLines && s.TraceTargetMask != 0)
@@ -868,14 +886,14 @@ internal static class MapHack
                 return da.CompareTo(db);
             });
 
-            int take = Math.Min(found.Count, MaxTraceTargets);
+            int take = Math.Min(found.Count, _settings.MaxTargets);
             var trimmed = new MapTarget[take];
             for (int i = 0; i < take; i++) trimmed[i] = found[i];
             if (!SameTargets(_targets, trimmed)) _targetsChanged = true;
             _targets = trimmed;
         }
 
-        private void RefreshIcons(bool includeHidden, float playerWz)
+        private void RefreshIcons(bool includeHidden, uint mask, float playerWz)
         {
             var found = new List<MapIcon>(64);
             IReadOnlyList<MinimapIconInfo> icons = _context.Game.Terrain.GetMinimapIcons();
@@ -884,6 +902,7 @@ internal static class MapHack
                 MinimapIconInfo icon = icons[i];
                 if (string.IsNullOrEmpty(icon.IconId) || (icon.IsHidden && !includeHidden)) continue;
                 if (!MapIcons.TryClassify(icon.IconId, out MapIconKind kind, out string label)) continue;
+                if ((mask & (1u << (int)kind)) == 0) continue;
                 float gx = icon.GridX, gy = icon.GridY;
                 float wx = icon.WorldX != 0f ? icon.WorldX : gx * MapHackPath.GridToWorld;
                 float wy = icon.WorldY != 0f ? icon.WorldY : gy * MapHackPath.GridToWorld;
@@ -893,6 +912,12 @@ internal static class MapHack
                     gy = wy / MapHackPath.GridToWorld;
                 }
                 MapIcons.AddDeduped(found, new MapIcon(kind, label, gx, gy, wx, wy, SampleHeight(gx, gy, playerWz)));
+            }
+
+            if ((mask & (1u << (int)MapIconKind.Strongbox)) == 0)
+            {
+                _icons = [.. found];
+                return;
             }
 
             // Strongboxes among the chests the client knows (named: "Arcanist's Strongbox"); opened ones drop out.
@@ -1242,18 +1267,9 @@ internal static class MapHack
             }, ct);
         }
 
-        private void DrawSettingsWindow(IOverlayDraw ui)
-        {
-            if (_disposed || !_settingsWindowOpen) return;
-            ui.SetNextWindowSize(420f, 520f, OverlayCond.FirstUseEver);
-            if (ui.BeginWindow("Filthy Cheater: MapHack", ref _settingsWindowOpen))
-            {
-                DrawSettingsContent(ui);
-            }
-            ui.EndWindow();
-        }
+        internal string HotkeyName => _settings.Hotkey;
 
-        private void DrawSettingsContent(IOverlayDraw ui)
+        internal void DrawSettingsContent(IOverlayDraw ui)
         {
             SettingsSnapshot s = _settings;
 
@@ -1286,6 +1302,13 @@ internal static class MapHack
             if (traceLines)
             {
                 ui.Indent(16f);
+                int maxTargets = s.MaxTargets;
+                ui.SetNextItemWidth(180f);
+                if (ui.SliderInt("Max trace targets", ref maxTargets, 1, 12))
+                {
+                    _context.Settings.SetRawValue("maxTraceTargets", maxTargets);
+                    ReloadSettings();
+                }
                 byte mask = s.TraceTargetMask;
                 bool maskChanged = false;
                 for (int i = 0; i < TargetOptions.Length; i++)
@@ -1355,6 +1378,44 @@ internal static class MapHack
                 ReloadSettings();
                 _lastIconRefreshMs = 0;
             }
+
+            bool iconLabels = s.IconLabels;
+            if (ui.Checkbox("Names on the large map", ref iconLabels))
+            {
+                _context.Settings.SetRawValue("iconLabels", iconLabels);
+                ReloadSettings();
+            }
+
+            int iconSize = (int)MathF.Round(s.IconScale * 100f);
+            ui.SetNextItemWidth(180f);
+            if (ui.SliderInt("Icon size %", ref iconSize, 50, 200))
+            {
+                _context.Settings.SetRawValue("iconSize", iconSize);
+                ReloadSettings();
+            }
+
+            if (ui.BeginCollapsingHeader("Icon kinds"))
+            {
+                uint iconMask = s.IconMask;
+                string[] keys = FilthyCheater.Client.MapIcons.KindKeys;
+                bool kindsChanged = false;
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    bool kindOn = (iconMask & (1u << i)) != 0;
+                    if (i % 3 != 0) ui.SameLine(150f * (i % 3));
+                    if (ui.Checkbox(Enum.GetName((MapIconKind)i) + "##icon" + i, ref kindOn))
+                    {
+                        iconMask = kindOn ? iconMask | (1u << i) : iconMask & ~(1u << i);
+                        kindsChanged = true;
+                    }
+                }
+                if (kindsChanged)
+                {
+                    _context.Settings.SetRawValue("iconKinds", keys.Where((_, i) => (iconMask & (1u << i)) != 0).ToList());
+                    ReloadSettings();
+                }
+            }
+            ui.EndCollapsingHeader(); // LECE pairs it with every BeginCollapsingHeader, open or not
 
             ui.SeparatorText("Loot");
 
@@ -1460,6 +1521,10 @@ internal static class MapHack
             MobMinRarity = src.MobMinRarity,
             MapIcons = src.MapIcons,
             HiddenIcons = src.HiddenIcons,
+            IconMask = src.IconMask,
+            IconScale = src.IconScale,
+            IconLabels = src.IconLabels,
+            MaxTargets = src.MaxTargets,
             Hotkey = src.Hotkey,
             HotkeyVk = src.HotkeyVk,
         };

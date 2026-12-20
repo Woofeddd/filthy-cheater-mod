@@ -71,6 +71,20 @@
       },
       "applies": "live"
     },
+    "maxTraceTargets": {
+      "type": "integer",
+      "default": 6,
+      "min": 1,
+      "max": 12,
+      "label": "Max Trace Targets",
+      "description": "How many targets get a trace line at once (nearest first, by priority). Fewer is faster.",
+      "category": "Trace Lines",
+      "when": {
+        "mapHack": true,
+        "traceLines": true
+      },
+      "applies": "live"
+    },
     "mobDisplay": {
       "type": "bool",
       "default": true,
@@ -138,6 +152,167 @@
       "default": true,
       "label": "Reveal Hidden Icons",
       "description": "Also shows the icons the game hides until you discover them.",
+      "category": "Map Icons",
+      "when": {
+        "mapHack": true,
+        "mapIcons": true
+      },
+      "applies": "live"
+    },
+    "iconKinds": {
+      "type": "choices",
+      "default": [
+        "waypoint",
+        "checkpoint",
+        "exit",
+        "shrine",
+        "strongbox",
+        "essence",
+        "breach",
+        "abyss",
+        "ritual",
+        "expedition",
+        "legion",
+        "blight",
+        "harvest",
+        "delirium",
+        "ultimatum",
+        "heist",
+        "syndicate",
+        "incursion",
+        "delve",
+        "altar",
+        "smuggler",
+        "trial",
+        "switch",
+        "quest"
+      ],
+      "options": [
+        {
+          "value": "waypoint",
+          "label": "Waypoint"
+        },
+        {
+          "value": "checkpoint",
+          "label": "Checkpoint"
+        },
+        {
+          "value": "exit",
+          "label": "Exit"
+        },
+        {
+          "value": "shrine",
+          "label": "Shrine"
+        },
+        {
+          "value": "strongbox",
+          "label": "Strongbox"
+        },
+        {
+          "value": "essence",
+          "label": "Essence"
+        },
+        {
+          "value": "breach",
+          "label": "Breach"
+        },
+        {
+          "value": "abyss",
+          "label": "Abyss"
+        },
+        {
+          "value": "ritual",
+          "label": "Ritual"
+        },
+        {
+          "value": "expedition",
+          "label": "Expedition"
+        },
+        {
+          "value": "legion",
+          "label": "Legion"
+        },
+        {
+          "value": "blight",
+          "label": "Blight"
+        },
+        {
+          "value": "harvest",
+          "label": "Harvest"
+        },
+        {
+          "value": "delirium",
+          "label": "Delirium"
+        },
+        {
+          "value": "ultimatum",
+          "label": "Ultimatum"
+        },
+        {
+          "value": "heist",
+          "label": "Heist"
+        },
+        {
+          "value": "syndicate",
+          "label": "Syndicate"
+        },
+        {
+          "value": "incursion",
+          "label": "Incursion"
+        },
+        {
+          "value": "delve",
+          "label": "Delve"
+        },
+        {
+          "value": "altar",
+          "label": "Altar"
+        },
+        {
+          "value": "smuggler",
+          "label": "Smuggler"
+        },
+        {
+          "value": "trial",
+          "label": "Trial"
+        },
+        {
+          "value": "switch",
+          "label": "Switch"
+        },
+        {
+          "value": "quest",
+          "label": "Quest"
+        }
+      ],
+      "label": "Icon Kinds",
+      "description": "Which kinds of map icons are shown.",
+      "category": "Map Icons",
+      "when": {
+        "mapHack": true,
+        "mapIcons": true
+      },
+      "applies": "live"
+    },
+    "iconSize": {
+      "type": "integer",
+      "default": 100,
+      "min": 50,
+      "max": 200,
+      "label": "Icon Size %",
+      "description": "Size of the map icon glyphs.",
+      "category": "Map Icons",
+      "when": {
+        "mapHack": true,
+        "mapIcons": true
+      },
+      "applies": "live"
+    },
+    "iconLabels": {
+      "type": "bool",
+      "default": true,
+      "label": "Icon Names on Large Map",
+      "description": "Names beside the icons on the large map (Tab).",
       "category": "Map Icons",
       "when": {
         "mapHack": true,
@@ -287,6 +462,43 @@
       },
       "applies": "live"
     },
+    "flaskGapMs": {
+      "type": "integer",
+      "default": 1000,
+      "min": 200,
+      "max": 5000,
+      "label": "Flask Gap (ms)",
+      "description": "A life or mana flask is not pressed again within this time.",
+      "category": "Auto Keys",
+      "when": {
+        "autoKeys": true
+      },
+      "applies": "live"
+    },
+    "utilityGapMs": {
+      "type": "integer",
+      "default": 1500,
+      "min": 200,
+      "max": 10000,
+      "label": "Utility/Buff Gap (ms)",
+      "description": "A utility flask or buff skill is not pressed again within this time.",
+      "category": "Auto Keys",
+      "when": {
+        "autoKeys": true
+      },
+      "applies": "live"
+    },
+    "autoKeysStatus": {
+      "type": "bool",
+      "default": true,
+      "label": "Auto Keys Status Line",
+      "description": "Green status line top left while Auto Keys is on.",
+      "category": "Auto Keys",
+      "when": {
+        "autoKeys": true
+      },
+      "applies": "live"
+    },
     "healthBars": {
       "type": "bool",
       "default": true,
@@ -316,6 +528,64 @@
       "default": true,
       "label": "Run Info",
       "description": "Area name, time in the area, kills and experience per hour (since the game started).",
+      "category": "Combat & Run Info",
+      "applies": "live"
+    },
+    "barRarity": {
+      "type": "choice",
+      "default": "rare",
+      "options": [
+        {
+          "value": "magic",
+          "label": "Magic"
+        },
+        {
+          "value": "rare",
+          "label": "Rare"
+        },
+        {
+          "value": "unique",
+          "label": "Unique"
+        }
+      ],
+      "label": "Life Bars From Rarity",
+      "description": "Lowest monster rarity that gets a life bar.",
+      "category": "Combat & Run Info",
+      "when": {
+        "healthBars": true
+      },
+      "applies": "live"
+    },
+    "eliteMax": {
+      "type": "integer",
+      "default": 8,
+      "min": 1,
+      "max": 20,
+      "label": "Elite List Length",
+      "description": "How many elites the list shows.",
+      "category": "Combat & Run Info",
+      "when": {
+        "eliteList": true
+      },
+      "applies": "live"
+    },
+    "panelX": {
+      "type": "integer",
+      "default": 8,
+      "min": 0,
+      "max": 3840,
+      "label": "Panel X",
+      "description": "Left edge of the run info, DPS and elite panel in pixels.",
+      "category": "Combat & Run Info",
+      "applies": "live"
+    },
+    "panelY": {
+      "type": "integer",
+      "default": 34,
+      "min": 0,
+      "max": 2160,
+      "label": "Panel Y",
+      "description": "Top edge of that panel in pixels.",
       "category": "Combat & Run Info",
       "applies": "live"
     }

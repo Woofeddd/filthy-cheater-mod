@@ -14,14 +14,13 @@ internal sealed class AutoKeys : IDisposable
 {
     const long TickMs = 50;
     const long EnemyScanMs = 200;
-    const long FlaskGapMs = 1000;   // a life/mana flask is not pressed again within this
-    const long UtilityGapMs = 1500; // nor a utility flask or buff skill (its buff shows up a moment later)
 
     sealed record Rules(
         bool On, ushort ToggleVk, string ToggleName,
         ushort LifeVk, int LifeBelow, ushort ManaVk, int ManaBelow,
         (ushort Vk, int Slot)[] Utility, (ushort Vk, string BuffId)[] Buffs, (ushort Vk, long EveryMs)[] Casts,
-        int ChickenBelow, int CombatRange);
+        int ChickenBelow, int CombatRange,
+        long FlaskGapMs, long UtilityGapMs, bool ShowStatus);
 
     readonly IClientContext _context;
     readonly List<IDisposable> _hooks = [];
@@ -106,8 +105,8 @@ internal sealed class AutoKeys : IDisposable
             return;
         }
 
-        if (r.LifeVk != 0 && life < r.LifeBelow) Press(r.LifeVk, FlaskGapMs, now);
-        if (r.ManaVk != 0 && mana < r.ManaBelow) Press(r.ManaVk, FlaskGapMs, now);
+        if (r.LifeVk != 0 && life < r.LifeBelow) Press(r.LifeVk, r.FlaskGapMs, now);
+        if (r.ManaVk != 0 && mana < r.ManaBelow) Press(r.ManaVk, r.FlaskGapMs, now);
 
         if (r.Utility.Length == 0 && r.Buffs.Length == 0 && r.Casts.Length == 0) return;
         if (now >= _nextEnemyScan)
@@ -123,11 +122,11 @@ internal sealed class AutoKeys : IDisposable
         foreach (var (vk, slot) in r.Utility)
         {
             // shortcut: FlaskSlot taken as 0-based (key "3" = third flask); check in game, then make it configurable.
-            if (!buffs.Any(b => b.IsFlask && b.FlaskSlot == slot - 1)) Press(vk, UtilityGapMs, now);
+            if (!buffs.Any(b => b.IsFlask && b.FlaskSlot == slot - 1)) Press(vk, r.UtilityGapMs, now);
         }
         foreach (var (vk, buffId) in r.Buffs)
         {
-            if (!buffs.Any(b => string.Equals(b.BuffId, buffId, StringComparison.OrdinalIgnoreCase))) Press(vk, UtilityGapMs, now);
+            if (!buffs.Any(b => string.Equals(b.BuffId, buffId, StringComparison.OrdinalIgnoreCase))) Press(vk, r.UtilityGapMs, now);
         }
         if (_elites > 0)
         {
@@ -148,11 +147,74 @@ internal sealed class AutoKeys : IDisposable
         return max <= 0 ? 0 : (int)(100L * pool.Current / max);
     }
 
+    public string HotkeyName => _rules.ToggleName;
+
+    // Text fields of the menu: filled from the settings once, written back on every change.
+    readonly Dictionary<string, string> _text = [];
+
+    /// <summary>The Auto Keys tab of the Filthy Cheater menu.</summary>
+    public void DrawSettings(IOverlayDraw ui)
+    {
+        Rules r = _rules;
+        IReadOnlyDictionary<string, object?> raw = _context.Settings.GetRawValues();
+
+        bool on = r.On;
+        if (ui.Checkbox($"Enable Auto Keys ({r.ToggleName})", ref on)) Set("autoKeys", on);
+        ui.TextDisabled(on ? $"Status: {_status}" : "Off. Nothing is pressed.");
+        Field(ui, raw, "autoKeysHotkey", "Toggle hotkey", "F10", 90f);
+
+        ui.SeparatorText("Flasks");
+        Field(ui, raw, "lifeKey", "Life flask key", "1", 60f);
+        ui.SameLine();
+        Slider(ui, "lifeBelow", "below % life##life", r.LifeBelow, 0, 99);
+        Field(ui, raw, "manaKey", "Mana flask key", "2", 60f);
+        ui.SameLine();
+        Slider(ui, "manaBelow", "below % mana##mana", r.ManaBelow, 0, 99);
+        Field(ui, raw, "utilityKeys", "Utility flask keys", "e.g. 3 4 5", 160f);
+        ui.TextDisabled("The key is the flask slot (3 = third flask); pressed when its effect is gone and an enemy is near.");
+
+        ui.SeparatorText("Skills");
+        Field(ui, raw, "buffKeys", "Buff skills", "e.g. T=blood_rage, R=steelskin", 260f);
+        ui.TextDisabled("key=buff id: pressed when that buff is missing and an enemy is near.");
+        Field(ui, raw, "castKeys", "Timed skills", "e.g. Q=4, W=8", 260f);
+        ui.TextDisabled("key=seconds: pressed every N seconds while a rare or unique is near.");
+        Slider(ui, "combatRange", "Enemy range (cells)", r.CombatRange, 10, 200);
+
+        ui.SeparatorText("Chicken");
+        Slider(ui, "chickenBelow", "Leave (/exit) below % life, 0 = off", r.ChickenBelow, 0, 95);
+
+        ui.SeparatorText("Timing and display");
+        Slider(ui, "flaskGapMs", "Life/mana flask: min ms between presses", (int)r.FlaskGapMs, 200, 5000);
+        Slider(ui, "utilityGapMs", "Utility flask, buff skill: min ms between presses", (int)r.UtilityGapMs, 200, 10000);
+        bool status = r.ShowStatus;
+        if (ui.Checkbox("Status line top left while on", ref status)) Set("autoKeysStatus", status);
+
+        void Set(string key, object value)
+        {
+            _context.Settings.SetRawValue(key, value);
+            _rules = Read();
+        }
+
+        void Slider(IOverlayDraw u, string key, string label, int value, int min, int max)
+        {
+            u.SetNextItemWidth(160f);
+            if (u.SliderInt(label, ref value, min, max)) Set(key, value);
+        }
+
+        void Field(IOverlayDraw u, IReadOnlyDictionary<string, object?> values, string key, string label, string hint, float width)
+        {
+            if (!_text.TryGetValue(key, out string? text)) text = RawSettings.String(values, key, string.Empty);
+            u.SetNextItemWidth(width);
+            if (u.InputText(label, ref text, hint, 128).Changed) Set(key, text.Trim());
+            _text[key] = text;
+        }
+    }
+
     void Draw(IOverlayDraw ui)
     {
         Rules r = _rules;
         ui.SetPassthroughHotkeys([r.ToggleVk]);
-        if (!r.On) return;
+        if (!r.On || !r.ShowStatus) return;
         ui.BeginScreenDraw(OverlayDrawLayer.Foreground);
         ui.DrawText(12f, 12f, OverlayColors.Rgba(120, 255, 140, 230), $"Auto Keys ON ({r.ToggleName}): {_status}", 0.9f);
         ui.EndScreenDraw();
@@ -175,7 +237,10 @@ internal sealed class AutoKeys : IDisposable
                 .Select(p => (Vk: Key(p.Key), EveryMs: Seconds(p.Value)))
                 .Where(c => c.Vk != 0 && c.EveryMs > 0)],
             Math.Clamp(RawSettings.Int(raw, "chickenBelow", 0), 0, 95),
-            Math.Clamp(RawSettings.Int(raw, "combatRange", 60), 10, 200));
+            Math.Clamp(RawSettings.Int(raw, "combatRange", 60), 10, 200),
+            Math.Clamp(RawSettings.Int(raw, "flaskGapMs", 1000), 200, 5000),
+            Math.Clamp(RawSettings.Int(raw, "utilityGapMs", 1500), 200, 10000),
+            RawSettings.Bool(raw, "autoKeysStatus", true));
     }
 
     /// <summary>A key name ("1", "Q", "F5", "Num1"); blank or unknown is 0 (no key).</summary>
