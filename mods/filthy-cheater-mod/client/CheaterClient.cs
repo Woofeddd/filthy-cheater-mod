@@ -44,10 +44,12 @@ public sealed class CheaterClient : IClientMod
         ui.EndWindow();
     }
 
-    // LECE wants every BeginTabItem paired with EndTabItem, open or not.
+    // Every tab's content always goes out: LECE skips an inactive tab's commands natively, and BeginTabItem's return
+    // value stays false (gating on it showed empty tabs; LE.trade's price menu has the same note).
     static void Tab(IOverlayDraw ui, string label, Action<IOverlayDraw> body)
     {
-        if (ui.BeginTabItem(label)) body(ui);
+        ui.BeginTabItem(label);
+        body(ui);
         ui.EndTabItem();
     }
 }

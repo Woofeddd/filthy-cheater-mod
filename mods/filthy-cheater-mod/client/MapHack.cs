@@ -1394,7 +1394,8 @@ internal static class MapHack
                 ReloadSettings();
             }
 
-            if (ui.BeginCollapsingHeader("Icon kinds"))
+            // Content always goes out, as with tabs: LECE skips it natively while the header is closed.
+            ui.BeginCollapsingHeader("Icon kinds");
             {
                 uint iconMask = s.IconMask;
                 string[] keys = FilthyCheater.Client.MapIcons.KindKeys;
@@ -1415,7 +1416,7 @@ internal static class MapHack
                     ReloadSettings();
                 }
             }
-            ui.EndCollapsingHeader(); // LECE pairs it with every BeginCollapsingHeader, open or not
+            ui.EndCollapsingHeader();
 
             ui.SeparatorText("Loot");
 
