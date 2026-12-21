@@ -500,8 +500,8 @@ internal static class MapHack
             Interlocked.Increment(ref _pathGeneration);
             try { _pathJobCts?.Cancel(); } catch { }
 
-            // Data collected before hiding may be stale. Force a fresh sample, and ignore any in-flight old path job.
-            _tracePaths = [];
+            // Data collected before hiding may be stale. Keep the last trace lines visible while the fresh sample is
+            // rebuilt (clearing them here made every resume flash the lines off until the next A* run finished).
             _pathDirty = true;
             _lastMobRefreshMs = 0;
             _lastTargetRefreshMs = 0;
@@ -850,6 +850,13 @@ internal static class MapHack
                     || (dpx * dpx + dpy * dpy >= PathRecomputeMoveCells * PathRecomputeMoveCells);
                 if (movedFar && float.IsFinite(playerGx) && float.IsFinite(playerGy)
                     && _walkGrid!.TryGetRegionAt(playerGx, playerGy, 8, out _, out _, out _))
+                {
+                    _pathDirty = true;
+                }
+                // A cancelled/empty path job must not leave the overlay with no trace lines until the next area.
+                if (!_pathDirty && _tracePaths.Length == 0
+                    && Volatile.Read(ref _pathJobRunning) == 0
+                    && now - _lastPathLaunchMs >= PathRefreshIntervalMs)
                 {
                     _pathDirty = true;
                 }
