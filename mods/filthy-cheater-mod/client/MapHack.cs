@@ -132,6 +132,7 @@ internal static class MapHack
         private const double SlowRefreshBackoffFactor = 32.0;
         private const long NativeUiProbeIntervalMs = 100;
         private const long NativeUiResumeDelayMs = 100;
+        private const long NativeUiTreeFallbackIntervalMs = 2000;
         private const float MinMapOpacity = 10f;
         private const int MaxLootStars = 24;
         private const float MinLargeMapZoom = 0.4f;
@@ -167,6 +168,10 @@ internal static class MapHack
             GamePanel.Cosmetics,
             GamePanel.MercenaryEncounter,
             GamePanel.DeathScreen,
+            // Generic left/right panel containers (the U world map and the inventory's right side are tracked here).
+            // Unknown large native windows (for example the Incursion temple plan) are found by the UI tree probe below.
+            GamePanel.LeftSide,
+            GamePanel.RightSide,
         ];
 
         private static readonly string[] RarityChoices = ["normal", "magic", "rare", "unique"];
@@ -240,7 +245,11 @@ internal static class MapHack
         private volatile bool _nativeUiDirty = true;
         private volatile bool _nativeUiHidden;
         private GamePanel _nativeUiBlockingPanel;
+        private bool _nativeUiLargeOverlay;
+        private float _nativeUiOverlayWidth;
+        private float _nativeUiOverlayHeight;
         private long _lastNativeUiProbeMs;
+        private long _lastNativeUiTreeProbeMs;
         private long _nativeUiClearSinceMs;
 
         // Mobs & packs (refreshed every 100 ms, never clustered per frame).
@@ -312,6 +321,10 @@ internal static class MapHack
             _disposables.Add(_overlay.RegisterRenderer("filthy-cheater.maphack", DrawOverlay, priority: 15, drawWhenHidden: true));
             _disposables.Add(_overlay.RegisterControlAction("filthy-cheater-mod", "maphack_status", HandleStatusAction));
             _disposables.Add(_overlay.RegisterControlAction("filthy-cheater-mod", "maphack_perf", HandlePerfAction));
+            _disposables.Add(_overlay.RegisterControlAction("filthy-cheater-mod", "maphack_uidump", HandleUiDumpAction));
+            // Server-opened native windows (the Incursion temple plan is 0x7b kind 0x18) are not GamePanels; flag
+            // the next render probe so the UI tree is only walked when the window set can actually have changed.
+            _disposables.Add(_context.Game.PacketObserver.ObserveServerPackets(0x7b, OnNativeUiPacket));
 
             SyncServerSubscription(force: false);
         }
@@ -343,8 +356,9 @@ internal static class MapHack
 
         private void OnSettingsChanged() => ReloadSettings();
         private void OnScreenChanged(ScreenChangedEventArgs _) => _nativeUiDirty = true;
+        private void OnNativeUiPacket(ObservedPacketEventArgs _) => _nativeUiDirty = true;
 
-        private bool IsNativeUiCoveringMap()
+        private bool IsNativeUiCoveringMap(bool scanTree)
         {
             var screens = _context.Game.Screens;
             for (int i = 0; i < NativeUiPanels.Length; i++)
@@ -354,6 +368,9 @@ internal static class MapHack
                     if (screens.IsPanelOpen(NativeUiPanels[i]))
                     {
                         _nativeUiBlockingPanel = NativeUiPanels[i];
+                        _nativeUiLargeOverlay = false;
+                        _nativeUiOverlayWidth = 0f;
+                        _nativeUiOverlayHeight = 0f;
                         return true;
                     }
                 }
@@ -362,7 +379,65 @@ internal static class MapHack
                     // Ignore a transient UI teardown while changing areas or panels.
                 }
             }
+            if (scanTree && IsLargeNativeUiOverlayOpen(out float overlayWidth, out float overlayHeight))
+            {
+                // The Incursion temple plan and other special league panels are plain native UI controls, not a
+                // GamePanel flag. Recognise any visible floating native window large enough to cover the game.
+                _nativeUiBlockingPanel = GamePanel.None;
+                _nativeUiLargeOverlay = true;
+                _nativeUiOverlayWidth = overlayWidth;
+                _nativeUiOverlayHeight = overlayHeight;
+                return true;
+            }
             _nativeUiBlockingPanel = GamePanel.None;
+            _nativeUiLargeOverlay = false;
+            _nativeUiOverlayWidth = 0f;
+            _nativeUiOverlayHeight = 0f;
+            return false;
+        }
+
+        /// <summary>
+        /// Walks the live native UI tree looking for a visible floating window (not one of the full-screen root/HUD
+        /// layers) that covers a large part of the game. The Incursion temple plan is such a control (about
+        /// 1975x1220 in UI units) and has no GamePanel flag; the probe is cheap because hidden subtrees are skipped.
+        /// </summary>
+        private bool IsLargeNativeUiOverlayOpen(out float width, out float height)
+        {
+            width = 0f;
+            height = 0f;
+            IUiControl? root;
+            try { root = _context.Game.Ui.GetRootControl(); }
+            catch { return false; }
+            if (root is null) return false;
+
+            var stack = new Stack<IUiControl>();
+            var seen = new HashSet<nint>();
+            stack.Push(root);
+            int visited = 0;
+            while (stack.Count > 0 && visited < 4096)
+            {
+                IUiControl control = stack.Pop();
+                try
+                {
+                    nint handle = control.NativeHandle;
+                    if (handle == 0 || !seen.Add(handle) || !control.Visible) continue;
+                    UiRect rect = control.Rect;
+                    visited++;
+                    if (rect.Width >= 1200f && rect.Height >= 800f
+                        && rect.Width < 2300f && rect.Height < 1500f)
+                    {
+                        width = rect.Width;
+                        height = rect.Height;
+                        return true;
+                    }
+                    IReadOnlyList<IUiControl> children = control.GetChildren();
+                    for (int i = children.Count - 1; i >= 0; i--) stack.Push(children[i]);
+                }
+                catch
+                {
+                    // Ignore transient controls while panels are built or torn down.
+                }
+            }
             return false;
         }
 
@@ -381,9 +456,15 @@ internal static class MapHack
 
             if (_nativeUiDirty || now - _lastNativeUiProbeMs >= NativeUiProbeIntervalMs)
             {
+                bool uiSetChanged = _nativeUiDirty;
                 _nativeUiDirty = false;
                 _lastNativeUiProbeMs = now;
-                if (IsNativeUiCoveringMap())
+                // Walk the UI tree when an event says the window set changed, while an unknown overlay is hiding
+                // MapHack (to notice its close), or at a slow fallback cadence for client-created windows.
+                bool scanTree = uiSetChanged || _nativeUiHidden
+                    || now - _lastNativeUiTreeProbeMs >= NativeUiTreeFallbackIntervalMs;
+                if (scanTree) _lastNativeUiTreeProbeMs = now;
+                if (IsNativeUiCoveringMap(scanTree))
                 {
                     _nativeUiClearSinceMs = 0;
                     if (!_nativeUiHidden)
@@ -413,6 +494,9 @@ internal static class MapHack
             _nativeUiHidden = false;
             _nativeUiClearSinceMs = 0;
             _nativeUiDirty = true;
+            _nativeUiLargeOverlay = false;
+            _nativeUiOverlayWidth = 0f;
+            _nativeUiOverlayHeight = 0f;
             Interlocked.Increment(ref _pathGeneration);
             try { _pathJobCts?.Cancel(); } catch { }
 
@@ -2214,6 +2298,9 @@ internal static class MapHack
                 w.WriteNumber("pathMsLast", Math.Round(_pathMsLast, 2));
                 w.WriteBoolean("hiddenByNativeUi", _nativeUiHidden);
                 w.WriteString("nativeUiPanel", _nativeUiBlockingPanel.ToString());
+                w.WriteBoolean("nativeUiLargeOverlay", _nativeUiLargeOverlay);
+                w.WriteNumber("nativeUiOverlayWidth", Math.Round(_nativeUiOverlayWidth, 1));
+                w.WriteNumber("nativeUiOverlayHeight", Math.Round(_nativeUiOverlayHeight, 1));
                 w.WriteBoolean("hideOnNativeUi", s.HideOnNativeUi);
                 w.WriteNumber("mapOpacity", Math.Round(s.MapOpacity, 1));
                 w.WriteBoolean("serverSubscribed", _serverSubscribed);
@@ -2235,6 +2322,111 @@ internal static class MapHack
                 w.WriteEndObject();
             }
             return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+        }
+
+        private string HandleUiDumpAction(string? _)
+        {
+            using var ms = new MemoryStream(16384);
+            using (var w = new Utf8JsonWriter(ms))
+            {
+                w.WriteStartObject();
+                WriteUiProbe(w);
+                w.WriteEndObject();
+            }
+            return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+        }
+
+        private static string ShortText(string? text, int max)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            return text.Length <= max ? text : text.Substring(0, max);
+        }
+
+        private void WriteUiProbe(Utf8JsonWriter w)
+        {
+            long started = Stopwatch.GetTimestamp();
+            IUiControl? root = null;
+            IUiControl? hud = null;
+            IUiControl? minimap = null;
+            try { root = _context.Game.Ui.GetRootControl(); } catch { }
+            try { hud = _context.Game.Screens.GetPanelControl(GamePanel.Hud); } catch { }
+            try { minimap = _context.Game.Screens.GetPanelControl(GamePanel.Minimap); } catch { }
+            w.WriteNumber("rootHandle", root is null ? 0 : (long)root.NativeHandle);
+            w.WriteNumber("hudHandle", hud is null ? 0 : (long)hud.NativeHandle);
+            w.WriteNumber("minimapHandle", minimap is null ? 0 : (long)minimap.NativeHandle);
+
+            var seen = new HashSet<long>();
+            var rows = new List<(double Area, int Depth, long Handle, long Parent, string Type, string Id, string Text, float X, float Y, float W, float H, bool Visible)>();
+            int visited = 0;
+            int visible = 0;
+            int errors = 0;
+            var stack = new Stack<(IUiControl Control, int Depth, long Parent)>();
+            if (root is not null) stack.Push((root, 0, 0));
+            while (stack.Count > 0 && visited < 20000)
+            {
+                (IUiControl control, int depth, long parent) = stack.Pop();
+                long handle;
+                bool shown;
+                UiRect rect;
+                try
+                {
+                    handle = (long)control.NativeHandle;
+                    if (handle == 0) continue;
+                    if (!seen.Add(handle)) continue;
+                    shown = control.Visible;
+                    if (!shown) continue;
+                    rect = control.Rect;
+                }
+                catch
+                {
+                    errors++;
+                    continue;
+                }
+                visited++;
+                visible++;
+                double area = (double)rect.Width * rect.Height;
+                string type = string.Empty;
+                string id = string.Empty;
+                string text = string.Empty;
+                try { type = control.ControlType; } catch { }
+                try { id = control.Id; } catch { }
+                try { text = ShortText(control.Text, 80); } catch { }
+                rows.Add((area, depth, handle, parent, type, id, text, rect.X, rect.Y, rect.Width, rect.Height, shown));
+                if (depth < 40)
+                {
+                    IReadOnlyList<IUiControl> children;
+                    try { children = control.GetChildren(); }
+                    catch { errors++; continue; }
+                    for (int i = children.Count - 1; i >= 0; i--) stack.Push((children[i], depth + 1, handle));
+                }
+            }
+
+            rows.Sort(static (a, b) => b.Area.CompareTo(a.Area));
+            w.WriteNumber("visited", visited);
+            w.WriteNumber("topCount", rows.Count);
+            w.WriteNumber("errors", errors);
+            w.WritePropertyName("top");
+            w.WriteStartArray();
+            int take = Math.Min(rows.Count, 30);
+            for (int i = 0; i < take; i++)
+            {
+                var r = rows[i];
+                w.WriteStartObject();
+                w.WriteNumber("area", Math.Round(r.Area, 1));
+                w.WriteNumber("depth", r.Depth);
+                w.WriteNumber("handle", r.Handle);
+                w.WriteNumber("parent", r.Parent);
+                w.WriteString("type", r.Type);
+                w.WriteString("id", r.Id);
+                w.WriteString("text", r.Text);
+                w.WriteNumber("x", Math.Round(r.X, 2));
+                w.WriteNumber("y", Math.Round(r.Y, 2));
+                w.WriteNumber("w", Math.Round(r.W, 2));
+                w.WriteNumber("h", Math.Round(r.H, 2));
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteNumber("walkMs", Math.Round(Stopwatch.GetElapsedTime(started).TotalMilliseconds, 3));
         }
 
         private string HandlePerfAction(string? requestJson)
