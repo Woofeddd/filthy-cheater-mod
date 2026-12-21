@@ -47,46 +47,69 @@ internal static class MapIcons
         ("Q", OverlayColors.Rgba(120, 255, 255, 255)),  // Quest
     ];
 
-    private static readonly uint ColOutline = OverlayColors.Rgba(8, 10, 14, 225);
-    private static readonly uint ColText = OverlayColors.Rgba(10, 10, 14, 255);
-    private static readonly uint ColBadgeBg = OverlayColors.Rgba(14, 16, 22, 205);
+    private static readonly uint BaseOutline = OverlayColors.Rgba(8, 10, 14, 225);
+    private static readonly uint BaseText = OverlayColors.Rgba(10, 10, 14, 255);
+    private static readonly uint BaseBadgeBg = OverlayColors.Rgba(14, 16, 22, 205);
+    private static float _opacity = 1f;
+    private static uint ColOutline = BaseOutline;
+    private static uint ColText = BaseText;
+    private static uint ColBadgeBg = BaseBadgeBg;
+
+    /// <summary>Scales only alpha of the icon layer, following the shared MapHack Opacity setting.</summary>
+    public static void SetOpacity(float opacity)
+    {
+        if (!float.IsFinite(opacity)) opacity = 1f;
+        opacity = Math.Clamp(opacity, 0.1f, 1f);
+        if (MathF.Abs(opacity - _opacity) < 0.0001f) return;
+        _opacity = opacity;
+        ColOutline = MapHackDraw.Fade(BaseOutline, opacity);
+        ColText = MapHackDraw.Fade(BaseText, opacity);
+        ColBadgeBg = MapHackDraw.Fade(BaseBadgeBg, opacity);
+    }
 
     // Substring of the minimap icon id -> kind and label; first match wins (order matters: "Strongbox" before "Heist").
     private static readonly (string Key, MapIconKind Kind, string Label)[] Rules =
     [
-        ("Waypoint", MapIconKind.Waypoint, "Waypoint"),
-        ("Checkpoint", MapIconKind.Checkpoint, "Checkpoint"),
-        ("AreaTransition", MapIconKind.Exit, "Exit"),
-        ("EntrancePortal", MapIconKind.Exit, "Exit"),
-        ("Stairs", MapIconKind.Exit, "Stairs"),
-        ("Shrine", MapIconKind.Shrine, "Shrine"),
-        ("Strongbox", MapIconKind.Strongbox, "Strongbox"),
-        ("Essence", MapIconKind.Essence, "Essence"),
-        ("Breach", MapIconKind.Breach, "Breach"),
-        ("Abyss", MapIconKind.Abyss, "Abyss"),
-        ("Ritual", MapIconKind.Ritual, "Ritual"),
-        ("Expedition", MapIconKind.Expedition, "Expedition"),
-        ("Legion", MapIconKind.Legion, "Legion"),
-        ("Blight", MapIconKind.Blight, "Blight"),
-        ("Harvest", MapIconKind.Harvest, "Harvest"),
-        ("Delirium", MapIconKind.Delirium, "Delirium"),
-        ("Ultimatum", MapIconKind.Ultimatum, "Ultimatum"),
-        ("Heist", MapIconKind.Heist, "Heist"),
-        ("Betrayal", MapIconKind.Syndicate, "Syndicate"),
-        ("Incursion", MapIconKind.Incursion, "Incursion"),
-        ("OreType", MapIconKind.Delve, "Delve"),
-        ("Delve", MapIconKind.Delve, "Delve"),
-        ("Altar", MapIconKind.Altar, "Altar"),
-        ("Smuggler", MapIconKind.Smuggler, "Smuggler's Cache"),
-        ("Sumggler", MapIconKind.Smuggler, "Smuggler's Cache"), // GGG typo in MinimapIcons.datc64
-        ("Labyrinth", MapIconKind.Trial, "Trial"),
-        ("Switch", MapIconKind.Switch, "Switch"),
-        ("Lever", MapIconKind.Switch, "Lever"),
-        ("Quest", MapIconKind.Quest, "Quest"),
+        ("Waypoint", MapIconKind.Waypoint, "传送点"),
+        ("Checkpoint", MapIconKind.Checkpoint, "检查点"),
+        ("AreaTransition", MapIconKind.Exit, "区域出口"),
+        ("EntrancePortal", MapIconKind.Exit, "区域出口"),
+        ("Stairs", MapIconKind.Exit, "楼梯"),
+        ("Shrine", MapIconKind.Shrine, "神殿"),
+        ("Strongbox", MapIconKind.Strongbox, "保险箱"),
+        ("Essence", MapIconKind.Essence, "精华"),
+        ("Breach", MapIconKind.Breach, "裂隙"),
+        ("Abyss", MapIconKind.Abyss, "深渊"),
+        ("Ritual", MapIconKind.Ritual, "仪式"),
+        ("Expedition", MapIconKind.Expedition, "先祖秘藏"),
+        ("Legion", MapIconKind.Legion, "永恒军团"),
+        ("Blight", MapIconKind.Blight, "凋落"),
+        ("Harvest", MapIconKind.Harvest, "庄园"),
+        ("Delirium", MapIconKind.Delirium, "惊悸迷雾"),
+        ("Ultimatum", MapIconKind.Ultimatum, "最后通牒"),
+        ("Heist", MapIconKind.Heist, "夺宝奇兵"),
+        ("Betrayal", MapIconKind.Syndicate, "不朽辛迪加"),
+        ("Incursion", MapIconKind.Incursion, "穿越神庙"),
+        ("OreType", MapIconKind.Delve, "地心探索"),
+        ("Delve", MapIconKind.Delve, "地心探索"),
+        ("Altar", MapIconKind.Altar, "祭坛"),
+        ("Smuggler", MapIconKind.Smuggler, "走私者秘藏"),
+        ("Sumggler", MapIconKind.Smuggler, "走私者秘藏"), // GGG typo in MinimapIcons.datc64
+        ("Labyrinth", MapIconKind.Trial, "试炼"),
+        ("Switch", MapIconKind.Switch, "开关"),
+        ("Lever", MapIconKind.Switch, "拉杆"),
+        ("Quest", MapIconKind.Quest, "任务"),
     ];
 
     /// <summary>Setting names of the kinds ("shrine", "strongbox", ...), in MapIconKind order.</summary>
     public static readonly string[] KindKeys = [.. Enum.GetNames<MapIconKind>().Select(n => n.ToLowerInvariant())];
+
+    /// <summary>Localized captions shown for each kind, in MapIconKind order; KindKeys stay the persisted setting values.</summary>
+    public static readonly string[] KindLabels =
+    [
+        "传送点", "检查点", "区域出口", "神殿", "保险箱", "精华", "裂隙", "深渊", "仪式", "先祖秘藏", "永恒军团", "凋落",
+        "庄园", "惊悸迷雾", "最后通牒", "夺宝奇兵", "不朽辛迪加", "穿越神庙", "地心探索", "祭坛", "走私者秘藏", "试炼", "开关", "任务",
+    ];
 
     /// <summary>Bit per kind from the chosen names; not set means every kind.</summary>
     public static uint Mask(IReadOnlyList<string>? names)
@@ -139,7 +162,8 @@ internal static class MapIcons
             if (sx < -16f || sx > w + 16f || sy < -16f || sy > h + 16f) continue;
             drawn++;
 
-            var (glyph, col) = Style[(int)icon.Kind];
+            var (glyph, baseCol) = Style[(int)icon.Kind];
+            uint col = MapHackDraw.Fade(baseCol, _opacity);
             float r = (glyph.Length > 1 ? 9f : 7.5f) * scale;
             ui.DrawCircle(sx, sy, r + 1.6f, ColOutline, filled: true, segments: 14);
             ui.DrawCircle(sx, sy, r, col, filled: true, segments: 14);
@@ -148,10 +172,12 @@ internal static class MapIcons
             // Names only on the large map: in the world view the glyphs alone keep the screen readable.
             if (labels && large && icon.Label.Length > 0)
             {
-                float lx = sx + r + 4f, ly = sy - 8f;
-                float lw = icon.Label.Length * 6.8f + 8f;
-                ui.DrawRect(lx, ly, lx + lw, ly + 16f, ColBadgeBg, filled: true, rounding: 3f);
-                ui.DrawText(lx + 4f, ly + 1f, col, icon.Label);
+                float lx = sx + r + 4f, ly = sy - 10f;
+                OverlayVec2 measured = ui.CalcTextSize(icon.Label);
+                float lw = measured.X + 8f;
+                float lh = measured.Y + 6f;
+                ui.DrawRect(lx, ly, lx + lw, ly + lh, ColBadgeBg, filled: true, rounding: 3f);
+                ui.DrawText(lx + 4f, ly + 3f, col, icon.Label);
             }
         }
     }

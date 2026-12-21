@@ -1,46 +1,38 @@
-# Filthy Cheater Mod
+# 污秽作弊模组
 
-Cheats for LocalExile, split out of LE.trade (the MapHack lived in LE.trade up to 0.4.10).
+LocalExile 作弊模组，从 LE.trade 拆分而来（地图透视在 0.4.10 之前一直位于 LE.trade 中）。
 
-Everything needs LECE and is switched in LECE's mod menu in game.
+所有功能都需要 LECE，并在游戏内的 LECE 模组菜单中开关。
 
-- **MapHack (F9):** map outline, dotted trace lines to waypoints, checkpoints, exits, objectives and bosses, monsters
-  and packs on the map, red stars on items your filter marks.
-- **Map icons:** shrines, strongboxes, essences, breaches, rituals, expeditions and other league mechanics, waypoints and
-  exits as colored glyphs, also the ones the game hides until you find them; names on the large map (Tab).
-- **Auto Keys (F10, off by default):** life and mana flask below a percentage, utility flasks when their effect ran out,
-  buff skills when the buff is missing (`T=blood_rage, R=steelskin`), skills on a timer near rares and uniques
-  (`Q=4`), chicken (`/exit`) below a life percentage. Never in town or hideout, in chat or while dead.
-- **Combat and run info:** life bars over rares and uniques, a list of the elites near you, DPS meter (life the enemies
-  around you lose per second, peak, total), time in the area, kills, experience per hour.
+- **地图透视（F9）：** 地图轮廓、到传送点、检查点、出口、目标和首领的虚线路径、地图上的怪物和怪群，以及物品过滤器标记的红星物品。
+- **地图图标：** 以彩色标记显示神殿、保险箱、精华、裂隙、仪式、先祖秘藏及其他玩法机制、传送点和出口，包括游戏在你发现前隐藏的图标；大地图（Tab）上显示名称。
+- **自动按键（F10，默认关闭）：** 生命或魔力药剂低于设定百分比时使用、功能药剂效果结束时使用、增益缺失时施放增益技能（`T=blood_rage, R=steelskin`）、稀有和传奇敌人附近按计时施放技能（`Q=4`）、生命低于设定百分比时残血退出（`/exit`）。在城镇、藏身处、聊天框聚焦或死亡时不会生效。
+- **战斗与刷图信息：** 稀有和传奇敌人上方的生命条、附近精英列表、DPS 统计（周围敌人每秒损失的生命、峰值、总量）、区域停留时间、击杀数、每小时经验。
 
-## Build
+## 构建
 
 ```
-dotnet build mods/filthy-cheater-mod -c Release -p:LocalExileRoot=<LocalExile folder>
+dotnet build mods/filthy-cheater-mod -c Release -p:LocalExileRoot=<LocalExile 文件夹>
 ```
 
-Builds the server half into `<LocalExile>\Mods\Binaries\filthy-cheater-mod\` and, when the LECE SDK is there
-(`-p:LeceSdk=<path>`), the client half into `<LocalExile>\Client\Mods\filthy-cheater-mod\`.
+将服务端部分构建到 `<LocalExile>\Mods\Binaries\filthy-cheater-mod\`；如果存在 LECE SDK（`-p:LeceSdk=<路径>`），还会将客户端部分构建到 `<LocalExile>\Client\Mods\filthy-cheater-mod\`。
 
-## Install
+## 安装
 
-Waypoint: Mods > Browse, or "Another mod repository" with `github.com/Woofeddd/filthy-cheater-mod`. For the MapHack turn
-LECE on in Waypoint -> Settings -> LECE first.
+Waypoint：在“模组 > 浏览”中安装，或使用“其他模组仓库”添加 `github.com/Woofeddd/filthy-cheater-mod`。使用地图透视前，请先在 Waypoint -> 设置 -> LECE 中启用 LECE。
 
-## Check
+## 检查
 
 ```
 dotnet run --project tests/selfcheck -c Release
 ```
 
-Asserts for the client's rule parsing, key names, icon kinds and number format.
+校验客户端的规则解析、按键名称、图标种类和数字格式。
 
-## Release
+## 发布
 
 ```
-scripts/package-release.ps1 -LocalExileRoot <LocalExile folder>
+scripts/package-release.ps1 -LocalExileRoot <LocalExile 文件夹>
 ```
 
-Builds `release/filthy-cheater-mod-<version>.zip` (+ `.sha256`): attach it to a full GitHub release tagged
-`filthy-cheater-mod-v<version>` on the commit whose `mod.json` and `mods.json` carry that version.
+构建 `release/filthy-cheater-mod-<版本>.zip`（及 `.sha256`）：将其附加到以 `filthy-cheater-mod-v<版本>` 为标签的完整 GitHub Release，对应提交的 `mod.json` 和 `mods.json` 需带有该版本号。

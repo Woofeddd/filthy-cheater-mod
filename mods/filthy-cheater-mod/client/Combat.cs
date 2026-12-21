@@ -77,22 +77,22 @@ internal sealed class Combat : IDisposable
     public void DrawSettings(IOverlayDraw ui)
     {
         Switches on = _on;
-        Toggle("healthBars", "Life bars over rares and uniques", on.HealthBars);
-        Toggle("eliteList", "Elite list (rares and uniques near you)", on.EliteList);
-        Toggle("dpsMeter", "DPS meter (life lost by enemies per second, peak, total)", on.DpsMeter);
-        Toggle("runInfo", "Run info (area, time, kills, XP per hour)", on.RunInfo);
-        ui.TextDisabled("Shown in maps and areas, not in town or hideout.");
+        Toggle("healthBars", "稀有与传奇敌人上方的生命条", on.HealthBars);
+        Toggle("eliteList", "精英列表（附近的稀有与传奇敌人）", on.EliteList);
+        Toggle("dpsMeter", "DPS 统计（敌人每秒损失的生命、峰值、总量）", on.DpsMeter);
+        Toggle("runInfo", "刷图信息（区域、时间、击杀数、每小时经验）", on.RunInfo);
+        ui.TextDisabled("在地图与区域中显示，城镇或藏身处不显示。");
 
-        ui.SeparatorText("Customize");
+        ui.SeparatorText("自定义");
         int rarityIdx = Math.Max(0, Array.IndexOf(BarRarities, on.BarRarity));
         ui.SetNextItemWidth(140f);
-        if (ui.Combo("Life bars from rarity", ref rarityIdx, ["Magic", "Rare", "Unique"])) Set("barRarity", BarRarityKeys[rarityIdx]);
-        Slider("eliteMax", "Elite list length", on.EliteMax, 1, 20);
-        Slider("panelX", "Panel position X", on.PanelX, 0, 3840);
-        Slider("panelY", "Panel position Y", on.PanelY, 0, 2160);
+        if (ui.Combo("生命条起始稀有度", ref rarityIdx, ["魔法", "稀有", "传奇"])) Set("barRarity", BarRarityKeys[rarityIdx]);
+        Slider("eliteMax", "精英列表长度", on.EliteMax, 1, 20);
+        Slider("panelX", "面板 X 坐标", on.PanelX, 0, 3840);
+        Slider("panelY", "面板 Y 坐标", on.PanelY, 0, 2160);
         if (on.DpsMeter || on.RunInfo)
         {
-            ui.Text($"Now: DPS {Short(_dps)}, peak {Short(_peakDps)}, kills {_kills}, XP/h {Short(_xpPerHour)}");
+            ui.Text($"当前：DPS {Short(_dps)}，峰值 {Short(_peakDps)}，击杀 {_kills}，经验/小时 {Short(_xpPerHour)}");
         }
 
         void Toggle(string key, string label, bool value)
@@ -130,7 +130,8 @@ internal sealed class Combat : IDisposable
         if (areaId != _areaId)
         {
             _areaId = areaId;
-            _areaName = game.Lifecycle.CurrentArea?.AreaName ?? areaId;
+            string areaName = game.Lifecycle.CurrentArea?.AreaName?.Trim() ?? string.Empty;
+            _areaName = areaName.Length > 0 ? areaName : "未知区域";
             _areaSince = now;
             _kills = _areaDamage = _peakDps = _dps = _windowSum = 0;
             _window.Clear();
@@ -188,7 +189,8 @@ internal sealed class Combat : IDisposable
     {
         if (_names.TryGetValue(e.EntityId, out string? name)) return name;
         name = world.GetEntityExtra(e.EntityId)?.DisplayName?.Trim();
-        if (string.IsNullOrEmpty(name)) name = e.MetadataPath[(e.MetadataPath.LastIndexOf('/') + 1)..];
+        // Never expose the raw MetadataPath identifier as player-visible text when the game has no display name.
+        if (string.IsNullOrEmpty(name)) name = "未知敌人";
         if (_names.Count > 2048) _names.Clear();
         return _names[e.EntityId] = name;
     }
@@ -213,17 +215,25 @@ internal sealed class Combat : IDisposable
             Sample(game, player, now);
         }
 
-        ui.BeginScreenDraw(OverlayDrawLayer.Background);
+        bool cjkFontPushed = OverlayCjkFont.Push(ui);
         try
         {
-            if (on.HealthBars) DrawBars(ui, game, player, on.BarRarity);
-            float y = on.PanelY;
-            if (on.RunInfo || on.DpsMeter) y = DrawPanel(ui, on, now, y);
-            if (on.EliteList) DrawElites(ui, on.PanelX, y, on.EliteMax);
+            ui.BeginScreenDraw(OverlayDrawLayer.Background);
+            try
+            {
+                if (on.HealthBars) DrawBars(ui, game, player, on.BarRarity);
+                float y = on.PanelY;
+                if (on.RunInfo || on.DpsMeter) y = DrawPanel(ui, on, now, y);
+                if (on.EliteList) DrawElites(ui, on.PanelX, y, on.EliteMax);
+            }
+            finally
+            {
+                ui.EndScreenDraw();
+            }
         }
         finally
         {
-            ui.EndScreenDraw();
+            OverlayCjkFont.Pop(ui, cjkFontPushed);
         }
     }
 
@@ -263,19 +273,27 @@ internal sealed class Combat : IDisposable
         if (on.RunInfo)
         {
             lines.Add((_areaName, ColText));
-            lines.Add(($"Time {Clock(now - _areaSince)}   Kills {_kills}", ColDim));
-            if (_xpPerHour > 0) lines.Add(($"XP/h {Short(_xpPerHour)}", ColDim));
+            lines.Add(($"时间 {Clock(now - _areaSince)}   击杀 {_kills}", ColDim));
+            if (_xpPerHour > 0) lines.Add(($"经验/小时 {Short(_xpPerHour)}", ColDim));
         }
         if (on.DpsMeter)
         {
-            lines.Add(($"DPS {Short(_dps)}   peak {Short(_peakDps)}", ColText));
-            lines.Add(($"Damage here {Short(_areaDamage)}", ColDim));
+            lines.Add(($"DPS {Short(_dps)}   峰值 {Short(_peakDps)}", ColText));
+            lines.Add(($"本区域伤害 {Short(_areaDamage)}", ColDim));
         }
-        float width = 12f + lines.Max(l => l.Text.Length) * 6.6f;
-        float height = 6f + lines.Count * 16f;
+        float textWidth = 0f;
+        float rowHeight = 16f;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            OverlayVec2 measured = ui.CalcTextSize(lines[i].Text);
+            textWidth = MathF.Max(textWidth, measured.X);
+            rowHeight = MathF.Max(rowHeight, measured.Y + 2f);
+        }
+        float width = 12f + textWidth;
+        float height = 6f + lines.Count * rowHeight;
         float x = on.PanelX;
         ui.DrawRect(x, y, x + width, y + height, ColPanel, filled: true, rounding: 3f);
-        for (int i = 0; i < lines.Count; i++) ui.DrawText(x + 6f, y + 4f + i * 16f, lines[i].Col, lines[i].Text, 0.9f);
+        for (int i = 0; i < lines.Count; i++) ui.DrawText(x + 6f, y + 4f + i * rowHeight, lines[i].Col, lines[i].Text, 0.9f);
         return y + height + 6f;
     }
 
@@ -289,8 +307,11 @@ internal sealed class Combat : IDisposable
             float top = y + i * 18f;
             ui.DrawRect(x, top, x + 200f, top + 15f, ColBarBg, filled: true, rounding: 2f);
             ui.DrawRect(x, top, x + 200f * frac, top + 15f, OverlayColors.Rgba(120, 20, 20, 200), filled: true, rounding: 2f);
-            string name = e.Name.Length > 22 ? e.Name[..22] : e.Name;
-            ui.DrawText(x + 4f, top, e.Rarity == ItemRarity.Unique ? ColUnique : ColRare, $"{name} {frac * 100:0}% {e.Cells:0}", 0.85f);
+            string suffix = $" {frac * 100:0}% {e.Cells:0}";
+            float nameWidth = MathF.Max(24f, 200f - 8f - ui.CalcTextSize(suffix).X);
+            string name = e.Name;
+            while (name.Length > 1 && ui.CalcTextSize(name).X > nameWidth) name = name[..^1];
+            ui.DrawText(x + 4f, top, e.Rarity == ItemRarity.Unique ? ColUnique : ColRare, name + suffix, 0.85f);
         }
     }
 

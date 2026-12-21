@@ -30,7 +30,7 @@ internal sealed class AutoKeys : IDisposable
     long _nextTick, _nextEnemyScan, _lastSettingsPoll;
     int _enemies, _elites;
     bool _chickened;
-    string _status = "off";
+    string _status = "已关闭";
 
     public AutoKeys(IClientContext context)
     {
@@ -76,24 +76,24 @@ internal sealed class AutoKeys : IDisposable
         if (now - _lastSettingsPoll >= 1000) { _lastSettingsPoll = now; _rules = Read(); }
 
         Rules r = _rules;
-        if (!r.On) { _status = "off"; return; }
+        if (!r.On) { _status = "已关闭"; return; }
         try { Tick(r, now); }
-        catch (Exception e) { _status = "error: " + e.Message; }
+        catch (Exception e) { _status = "错误：" + e.Message; }
     }
 
     void Tick(Rules r, long now)
     {
         IGameServices game = _context.Game;
-        if (!game.Screens.IsInGame || game.Input.IsTextInputFocused) { _status = "paused"; return; }
+        if (!game.Screens.IsInGame || game.Input.IsTextInputFocused) { _status = "已暂停"; return; }
         AreaInfo? area = game.Lifecycle.CurrentArea;
-        if (area is null || area.IsTown || area.IsHideout) { _status = "town"; return; }
-        if (game.Player.GetIdentity()?.IsDead == true) { _status = "dead"; return; }
+        if (area is null || area.IsTown || area.IsHideout) { _status = "城镇或藏身处"; return; }
+        if (game.Player.GetIdentity()?.IsDead == true) { _status = "已死亡"; return; }
         EntityLifePoolsSnapshot? pools = game.World.GetEntityLifePools(0);
         WorldEntitySnapshot? player = game.World.GetLocalPlayer();
-        if (pools is null || player is null) { _status = "no player"; return; }
+        if (pools is null || player is null) { _status = "未找到玩家"; return; }
 
         int life = Percent(pools.Life), mana = Percent(pools.Mana);
-        _status = $"life {life}% mana {mana}% enemies {_enemies}";
+        _status = $"生命 {life}% 魔力 {mana}% 敌人 {_enemies}";
 
         if (r.ChickenBelow > 0 && life > 0 && life < r.ChickenBelow)
         {
@@ -159,35 +159,35 @@ internal sealed class AutoKeys : IDisposable
         IReadOnlyDictionary<string, object?> raw = _context.Settings.GetRawValues();
 
         bool on = r.On;
-        if (ui.Checkbox($"Enable Auto Keys ({r.ToggleName})", ref on)) Set("autoKeys", on);
-        ui.TextDisabled(on ? $"Status: {_status}" : "Off. Nothing is pressed.");
-        Field(ui, raw, "autoKeysHotkey", "Toggle hotkey", "F10", 90f);
+        if (ui.Checkbox($"启用自动按键（{r.ToggleName}）", ref on)) Set("autoKeys", on);
+        ui.TextDisabled(on ? $"状态：{_status}" : "已关闭，不会按下任何按键。");
+        Field(ui, raw, "autoKeysHotkey", "开关快捷键", "F10", 90f);
 
-        ui.SeparatorText("Flasks");
-        Field(ui, raw, "lifeKey", "Life flask key", "1", 60f);
+        ui.SeparatorText("药剂");
+        Field(ui, raw, "lifeKey", "生命药剂按键", "1", 60f);
         ui.SameLine();
-        Slider(ui, "lifeBelow", "below % life##life", r.LifeBelow, 0, 99);
-        Field(ui, raw, "manaKey", "Mana flask key", "2", 60f);
+        Slider(ui, "lifeBelow", "生命低于（%）##life", r.LifeBelow, 0, 99);
+        Field(ui, raw, "manaKey", "魔力药剂按键", "2", 60f);
         ui.SameLine();
-        Slider(ui, "manaBelow", "below % mana##mana", r.ManaBelow, 0, 99);
-        Field(ui, raw, "utilityKeys", "Utility flask keys", "e.g. 3 4 5", 160f);
-        ui.TextDisabled("The key is the flask slot (3 = third flask); pressed when its effect is gone and an enemy is near.");
+        Slider(ui, "manaBelow", "魔力低于（%）##mana", r.ManaBelow, 0, 99);
+        Field(ui, raw, "utilityKeys", "功能药剂按键", "例如 3 4 5", 160f);
+        ui.TextDisabled("按键对应药剂栏位（3 = 第三瓶药剂）；效果结束且附近有敌人时按下。");
 
-        ui.SeparatorText("Skills");
-        Field(ui, raw, "buffKeys", "Buff skills", "e.g. T=blood_rage, R=steelskin", 260f);
-        ui.TextDisabled("key=buff id: pressed when that buff is missing and an enemy is near.");
-        Field(ui, raw, "castKeys", "Timed skills", "e.g. Q=4, W=8", 260f);
-        ui.TextDisabled("key=seconds: pressed every N seconds while a rare or unique is near.");
-        Slider(ui, "combatRange", "Enemy range (cells)", r.CombatRange, 10, 200);
+        ui.SeparatorText("技能");
+        Field(ui, raw, "buffKeys", "增益技能", "例如 T=blood_rage, R=steelskin", 260f);
+        ui.TextDisabled("按键=增益 ID：缺少该增益且附近有敌人时按下。");
+        Field(ui, raw, "castKeys", "定时技能", "例如 Q=4, W=8", 260f);
+        ui.TextDisabled("按键=秒数：附近有稀有或传奇敌人时，每隔 N 秒按下。");
+        Slider(ui, "combatRange", "敌人距离（格）", r.CombatRange, 10, 200);
 
-        ui.SeparatorText("Chicken");
-        Slider(ui, "chickenBelow", "Leave (/exit) below % life, 0 = off", r.ChickenBelow, 0, 95);
+        ui.SeparatorText("残血退出");
+        Slider(ui, "chickenBelow", "生命低于（%）时退出（/exit），0 = 关闭", r.ChickenBelow, 0, 95);
 
-        ui.SeparatorText("Timing and display");
-        Slider(ui, "flaskGapMs", "Life/mana flask: min ms between presses", (int)r.FlaskGapMs, 200, 5000);
-        Slider(ui, "utilityGapMs", "Utility flask, buff skill: min ms between presses", (int)r.UtilityGapMs, 200, 10000);
+        ui.SeparatorText("计时与显示");
+        Slider(ui, "flaskGapMs", "生命/魔力药剂：两次按键最短间隔（毫秒）", (int)r.FlaskGapMs, 200, 5000);
+        Slider(ui, "utilityGapMs", "功能药剂、增益技能：两次按键最短间隔（毫秒）", (int)r.UtilityGapMs, 200, 10000);
         bool status = r.ShowStatus;
-        if (ui.Checkbox("Status line top left while on", ref status)) Set("autoKeysStatus", status);
+        if (ui.Checkbox("开启时在左上角显示状态线", ref status)) Set("autoKeysStatus", status);
 
         void Set(string key, object value)
         {
@@ -215,9 +215,23 @@ internal sealed class AutoKeys : IDisposable
         Rules r = _rules;
         ui.SetPassthroughHotkeys([r.ToggleVk]);
         if (!r.On || !r.ShowStatus) return;
-        ui.BeginScreenDraw(OverlayDrawLayer.Foreground);
-        ui.DrawText(12f, 12f, OverlayColors.Rgba(120, 255, 140, 230), $"Auto Keys ON ({r.ToggleName}): {_status}", 0.9f);
-        ui.EndScreenDraw();
+        bool cjkFontPushed = OverlayCjkFont.Push(ui);
+        try
+        {
+            ui.BeginScreenDraw(OverlayDrawLayer.Foreground);
+            try
+            {
+                ui.DrawText(12f, 12f, OverlayColors.Rgba(120, 255, 140, 230), $"自动按键开启（{r.ToggleName}）：{_status}", 0.9f);
+            }
+            finally
+            {
+                ui.EndScreenDraw();
+            }
+        }
+        finally
+        {
+            OverlayCjkFont.Pop(ui, cjkFontPushed);
+        }
     }
 
     Rules Read()

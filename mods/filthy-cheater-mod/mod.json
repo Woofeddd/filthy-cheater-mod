@@ -1,7 +1,7 @@
 {
   "id": "filthy-cheater-mod",
-  "name": "Filthy Cheater Mod",
-  "description": "Cheats for LocalExile, with LECE: MapHack (F9) with map icons, Auto Keys (F10: auto flasks, buff and timed skills, chicken), life bars, elite list, DPS meter and run info.",
+  "name": "污秽作弊模组",
+  "description": "LocalExile 作弊功能（基于 LECE）：带地图图标的地图透视（F9），自动按键（F10：自动药剂、增益技能与定时技能、残血退出），以及生命条、精英列表、DPS 统计和刷图信息。",
   "author": "Woofeddd & LootSloot",
   "version": "0.2.0",
   "compatibleClientVersions": [

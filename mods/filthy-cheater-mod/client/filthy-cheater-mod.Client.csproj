@@ -13,6 +13,7 @@
     <Reference Include="LocalExile.Client.Sdk" HintPath="$(LeceSdk)" Private="false" />
     <None Remove="mod.json" />
     <None Remove="settings.json" />
+    <EmbeddedResource Include="localization/NotoSansSC-Regular.ttf" LogicalName="filthy-cheater-zh.NotoSansSC-Regular.ttf" />
   </ItemGroup>
   <!-- <output>\client\ holds the DLL, settings.json (the switches LECE's mod menu shows) and the server's mod.json without
        its server dependencies (the client loader would refuse them). A build into a LocalExile folder (no ModOutput) also
