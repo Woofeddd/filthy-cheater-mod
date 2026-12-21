@@ -9,7 +9,7 @@ using GameServer.Modding;
 namespace FilthyCheater;
 
 /// <summary>
-/// Phase 2 server-side hostile monster broadcaster for the MapHack client overlay.
+/// Phase 2 server-side hostile monster broadcaster for the LE.trade MapHack client overlay.
 /// Uses LocalExile's built-in <see cref="Client.OnRuleset"/> / <see cref="IClientChannel.SendRuleset"/>
 /// (<c>0x02CA</c> / <c>0x02C9</c> slot <c>0xA0</c>) with LECE <c>NMOD</c> framing; no packets for unsubscribed players.
 /// shortcut: the NMOD envelope is written by hand (LECE 1.8.1, protocol 1) because LocalExile mods have no LECE server SDK;
@@ -21,7 +21,7 @@ sealed class MapMobs : IDisposable
     private const uint EnvelopeMagic = 0x4E4D4F44u; // "NMOD"
     private const ushort ProtocolVersion = 1;
 
-    private const string ChannelName = "filthy-cheater-mod";
+    private const string ChannelName = "le-trade-bridge";
     private const string SubscribeMessageType = "MapMobsSubscribe";
     private const string SnapshotMessageType = "MapMobsSnapshot";
 
@@ -124,11 +124,11 @@ sealed class MapMobs : IDisposable
             return;
         }
 
-        // Collect all alive hostile monsters across BOTH awake (Area.Monsters) and dormant/distant (Area.DormantMonsters).
+        // Collect all alive hostile monsters across BOTH awake (Area.Monsters) and dormant/distant buried monsters.
+        // Buried() keeps its SortedDictionary return type across LocalExile builds, unlike the GameArea field
+        // whose type changed with the revisioned dormant roster.
         double simNow = player.Clock.Elapsed.TotalSeconds;
-        // Through MonsterEmerge.Buried, not the field: LocalExile main changed the field's type (DormantMonsterTable), so
-        // a direct read fails to load there (MissingFieldException); Buried has the same signature on 0.9.1-beta and main.
-        var dormant = MonsterEmerge.Buried(player);
+        SortedDictionary<uint, SpawnedMonster> dormant = MonsterEmerge.Buried(player);
         var mobs = new List<(uint Id, int X, int Y, byte Rarity, string? VarietyId)>(
             player.Area.Monsters.Count + dormant.Count);
 
