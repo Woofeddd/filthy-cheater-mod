@@ -7,7 +7,7 @@ namespace FilthyCheater.Client;
 internal sealed class AdvancedUberLabLayoutSettings : ISettings
 {
     [Menu("迷宫类型")]
-    public ListNode LabType { get; set; } = new("uber", "normal", "cruel", "merciless", "uber") { DisplayNames = ["终极迷宫", "普通迷宫", "残酷迷宫", "无情迷宫", "终极迷宫"] };
+    public ListNode LabType { get; set; } = new("uber", "normal", "cruel", "merciless", "uber") { DisplayNames = ["普通迷宫", "残酷迷宫", "无情迷宫", "终极迷宫"] };
     [Menu("自动识别迷宫类型", "进入迷宫时自动选择其类型。")]
     public ToggleNode AutoLabDetection { get; set; } = new(true);
     [Menu("X 坐标")]

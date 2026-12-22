@@ -1,10 +1,10 @@
-﻿using System.Reflection;
+using System.Reflection;
 using LocalExile.Client.Sdk.Engine;
 
 namespace FilthyCheater.Core;
 
-/// <summary>Core > Font: 内置中文字体、LECE 自带字体，或 “fonts” 目录中的 .ttf 文件。</summary>
-internal sealed class Fonts(IOverlayService overlay, string directory, CoreSettings settings) : IDisposable
+/// <summary>Core > Font: 内置中文字体、LECE 自带字体，或 “fonts” 目录中的 .ttf 文件。字体像素大小由主题编辑器的滑块控制。</summary>
+internal sealed class Fonts(IOverlayService overlay, string directory, CoreSettings settings, ThemeEditor themes) : IDisposable
 {
     public const string Default = "Default";
     internal const string EmbeddedResourceName = "filthy-cheater-zh.NotoSansSC-Regular.ttf";
@@ -41,7 +41,7 @@ internal sealed class Fonts(IOverlayService overlay, string directory, CoreSetti
             else if (wanted == Default)
                 _font = LoadEmbedded();
         }
-        ui.PushFont(_font);
+        ui.PushFont(_font, themes.FontSize);
     }
 
     OverlayFontHandle LoadEmbedded()

@@ -77,7 +77,7 @@ internal sealed class MapHackSettings : ISettings
     [Menu("最低稀有度", 32, 3)]
     public ListNode MobMinRarity { get; set; } = new("Normal", "Normal", "Magic", "Rare", "Unique")
     {
-        DisplayNames = ["普通", "普通", "魔法", "稀有", "传奇"],
+        DisplayNames = ["普通", "魔法", "稀有", "传奇"],
     };
 
     [Menu("地图图标", "神龛、保险箱、精华、玩法机制。", 4)]

@@ -31,9 +31,9 @@ public sealed class CheaterClient : IClientMod
         DebugWindow.Logger = context.Logger;
         _container = new SettingsContainer(Path.Combine(context.ModDataDirectory, "config"));
         ReadProfiles();
-        _fonts = new Fonts(context.Game.Overlay, Path.Combine(context.ModDataDirectory, "fonts"), _settings);
-        _fonts.ReadList();
         _themes = new ThemeEditor(_container.ConfigDirectory, _settings);
+        _fonts = new Fonts(context.Game.Overlay, Path.Combine(context.ModDataDirectory, "fonts"), _settings, _themes);
+        _fonts.ReadList();
         _container.Load(_settings);
         _container.Profile = _settings.Profiles;
         _game = new GameController(context, _container, _settings);
