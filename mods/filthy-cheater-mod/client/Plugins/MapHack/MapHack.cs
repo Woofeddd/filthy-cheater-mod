@@ -2255,20 +2255,22 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
 
             // Map & League Objectives (purple).
             if (iconId.Contains("Shrine", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Breach", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Abyss", StringComparison.OrdinalIgnoreCase)
+                || iconId.Equals("Breach", StringComparison.OrdinalIgnoreCase)
+                || iconId.Equals("Abyss", StringComparison.OrdinalIgnoreCase)
                 || iconId.Contains("Ritual", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Essence", StringComparison.OrdinalIgnoreCase)
+                || iconId.Equals("Essence", StringComparison.OrdinalIgnoreCase)
                 || iconId.Contains("Strongbox", StringComparison.OrdinalIgnoreCase)
                 || iconId.Contains("Harvest", StringComparison.OrdinalIgnoreCase)
                 || iconId.Contains("Expedition", StringComparison.OrdinalIgnoreCase)
                 || iconId.Contains("Legion", StringComparison.OrdinalIgnoreCase)
                 || iconId.Contains("Blight", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Ultimatum", StringComparison.OrdinalIgnoreCase)
+                || iconId.Equals("UltimatumAltar", StringComparison.OrdinalIgnoreCase)
                 || iconId.Contains("Labyrinth", StringComparison.OrdinalIgnoreCase)
                 || iconId.Contains("Incursion", StringComparison.OrdinalIgnoreCase)
                 || iconId.Contains("Heist", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Betrayal", StringComparison.OrdinalIgnoreCase)
+                || iconId.Equals("BetrayalSymbolCatarina", StringComparison.OrdinalIgnoreCase)
+                || iconId.Equals("BetrayalSymbolDjinn", StringComparison.OrdinalIgnoreCase)
+                || iconId.Equals("BetrayalSymbolCart", StringComparison.OrdinalIgnoreCase)
                 || iconId.Contains("Delirium", StringComparison.OrdinalIgnoreCase)
                 || iconId.Contains("Valdo", StringComparison.OrdinalIgnoreCase)
                 || iconId.Contains("Quest", StringComparison.OrdinalIgnoreCase)
@@ -2307,7 +2309,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             if (iconId.Contains("Delirium", StringComparison.OrdinalIgnoreCase)) return "惊悸迷雾";
             if (iconId.Contains("Labyrinth", StringComparison.OrdinalIgnoreCase)) return "迷宫";
             if (iconId.Contains("Quest", StringComparison.OrdinalIgnoreCase)) return "任务";
-            if (iconId.Contains("OreType", StringComparison.OrdinalIgnoreCase)) return "矿石";
+            if (iconId.StartsWith("OreType", StringComparison.OrdinalIgnoreCase)) return "矿藏";
             return fallback;
         }
 
