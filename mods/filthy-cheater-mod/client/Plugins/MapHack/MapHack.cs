@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
@@ -360,6 +360,9 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private bool _nativeUiAtlas;
         private long _lastAtlasProbeMs;
         private long _lastNativeUiQuickProbeMs;
+        private NodesOnScreen? _atlasScreen;
+        private readonly Dictionary<(nint Handle, int Parts), int> _atlasTried = [];
+        private long _nextAtlasLookMs;
         private float _nativeUiOverlayWidth;
         private float _nativeUiOverlayHeight;
         private long _lastNativeUiProbeMs;
@@ -576,13 +579,33 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
 
         /// <summary>
         /// The Atlas is a full-screen native panel with one small control for each map node; it has no GamePanel flag.
-        /// Same test as MapsExchange.FindAtlas: a top-level panel covering at least 80% of the screen, owning 50+ controls.
-        /// The Tab world map is not such a panel (its children are few), so MapHack still draws on it.
+        /// Like MapsExchange, confirm the candidate by aligning its controls with the server's Atlas node table.
+        /// A children-count-only test falsely matched the loot-label layer when Z showed 50+ item labels.
+        /// The search is bounded so a huge label subtree cannot stall the game thread.
         /// </summary>
         private bool IsAtlasScreenOpen()
         {
             try
             {
+                NodesOnScreen shown = _atlasScreen ??= new NodesOnScreen(_owner.GameController);
+                if (shown.Current() is not null) return true;
+                if (shown.IsSearching) return false;
+                long now = Environment.TickCount64;
+                if (now < _nextAtlasLookMs) return false;
+                _nextAtlasLookMs = now + 500;
+                if (shown.IsFound)
+                {
+                    shown.Forget();
+                    _atlasTried.Clear();
+                }
+                AtlasSnapshot? atlas = _owner.GameController.Server.Atlas;
+                if (atlas?.Nodes is not { Count: >= 50 } allNodes)
+                {
+                    _owner.GameController.Server.Want(ServerTopic.Atlas);
+                    return false;
+                }
+                List<Vector2> nodes = [.. allNodes.Where(n => n.Tier > 0 || n.Unique).Select(n => new Vector2(n.X, n.Y))];
+                if (nodes.Count < 50) return false;
                 IScreensService screens = _context.Game.Screens;
                 if ((screens.GetPanelControl(GamePanel.Minimap)?.Parent ?? _context.Game.Ui.GetRootControl()) is not { } hud) return false;
                 Vector2 screen = _owner.Graphics.ScreenSize;
@@ -591,7 +614,13 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 {
                     if (!panel.Visible || !_owner.GameController.TryGetScreenRect(panel.Rect, out Vector2 min, out Vector2 max)) continue;
                     if (max.X - min.X < screen.X * 0.8f || max.Y - min.Y < screen.Y * 0.8f) continue;
-                    if (NodesOnScreen.MostChildren(panel, 100).Count >= 50) return true;
+                    IReadOnlyList<IUiControl>? parts = FindWideChildrenWithin(panel, 80, 300);
+                    if (parts is null) continue;
+                    var key = (panel.NativeHandle, parts.Count);
+                    if (_atlasTried.GetValueOrDefault(key) >= 3) continue;
+                    _atlasTried[key] = _atlasTried.GetValueOrDefault(key) + 1;
+                    shown.Find(panel, parts, nodes, (n, c) => PassiveTree.AlignAtlas(n, c, out var pairs) is null ? null : pairs);
+                    return false;
                 }
             }
             catch
@@ -599,6 +628,44 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 // Ignore transient UI tree teardown while changing areas or panels.
             }
             return false;
+        }
+
+        /// <summary>
+        /// Find the child list of a full-screen panel that holds the Atlas nodes (at least <paramref name="minChildren"/>).
+        /// Bounded, unlike NodesOnScreen.MostChildren: the loot-label layer has 50–60 children but hundreds of
+        /// thousands of descendant controls; scanning it completely took ~0.5 s on the game thread.
+        /// </summary>
+        private static IReadOnlyList<IUiControl>? FindWideChildrenWithin(IUiControl panel, int minChildren, int maxVisits)
+        {
+            IReadOnlyList<IUiControl>? found = null;
+            int visited = 0;
+            return Search(panel, 0) ? found : null;
+
+            bool Search(IUiControl control, int level)
+            {
+                if (++visited > maxVisits) return false;
+                try
+                {
+                    IReadOnlyList<IUiControl> children = control.GetChildren();
+                    if (children.Count >= minChildren)
+                    {
+                        found = children;
+                        return true;
+                    }
+                    if (level < 5)
+                    {
+                        foreach (IUiControl child in children)
+                        {
+                            if (!Search(child, level + 1)) return false;
+                        }
+                    }
+                    return true;
+                }
+                catch
+                {
+                    return true;
+                }
+            }
         }
 
         /// <summary>
@@ -806,6 +873,9 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             _icons = [];
             _revealedIconIds.Clear();
             _strongboxCache.Clear();
+            _atlasScreen?.Forget();
+            _atlasTried.Clear();
+            _nextAtlasLookMs = 0;
             _lastIconRefreshMs = 0;
             _lastLootRefreshMs = 0;
             _lastPathPlayerGx = float.NaN;
