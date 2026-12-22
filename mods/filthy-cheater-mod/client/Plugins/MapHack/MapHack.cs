@@ -37,46 +37,109 @@ public sealed record MapMobWire(uint Id, int X, int Y, byte Rarity, string? Vari
 /// <summary>Phase 2 S->C area-wide hostile monster snapshot delivered every 1 s when subscribed.</summary>
 public sealed record MapMobsSnapshot(string AreaId, List<MapMobWire> Mobs);
 
-/// <summary>
-/// Client-side MapHack module inside filthy-cheater-mod.Client.dll (invoked from <see cref="CheaterClient"/>
-/// because LECE loads one <see cref="IClientMod"/> per client assembly).
-/// </summary>
-internal static class MapHack
+internal sealed class MapHackSettings : ISettings
 {
-    private static readonly Lock Gate = new();
-    private static Controller? _instance;
+    public ToggleNode Enable { get; set; } = new(false);
+    [Menu("切换快捷键")]
+    public HotkeyNode Hotkey { get; set; } = new("F9");
 
-    public static void Load(IClientContext context)
+    [Menu("地图", 1)]
+    public EmptyNode MapRoot { get; set; } = new();
+    [Menu("显示地图轮廓", "整个区域的墙壁边缘。", parentIndex: 1)]
+    public ToggleNode Reveal { get; set; } = new(true);
+    [Menu("红星物品", "物品过滤器在小地图上标为红星的掉落物品。", parentIndex: 1)]
+    public ToggleNode RedStarLoot { get; set; } = new(true);
+    [Menu("原生界面打开时隐藏", "当天赋树、背包、仓库、商店等游戏原生界面遮住场景时，临时隐藏地图透视；最后一个界面关闭后自动恢复。", parentIndex: 1)]
+    public ToggleNode HideOnNativeUi { get; set; } = new(true);
+    [Menu("地图透明度", "所有地图透视图层的透明度，从 10%（很淡）到 100%（当前外观）。不影响设置窗口或其他叠加层。", parentIndex: 1)]
+    public RangeNode<float> MapOpacity { get; set; } = new(100f, 10f, 100f);
+    [Menu("始终使用大地图叠加模式", 11, 1)]
+    public ToggleNode ForceLargeMap { get; set; } = new(false);
+    [Menu("大地图缩放", 12, 1)]
+    public RangeNode<float> LargeMapZoom { get; set; } = new(1f, 0.4f, 2.5f);
+
+    [Menu("路径线和目标图标", "从你到目标的虚线路径。", 2)]
+    public ToggleNode TraceLines { get; set; } = new(true);
+    [Menu("路径目标数量上限", "近者优先，按优先级排序。数量越少越快。", parentIndex: 2)]
+    public RangeNode<int> MaxTraceTargets { get; set; } = new(6, 1, 12);
+    [Menu("路径目标", 21, 2)]
+    public ChoicesNode TraceTargets { get; set; } = new("Waypoint", "Checkpoint", "Exit", "Objective", "Boss")
     {
-        lock (Gate)
-        {
-            _instance?.Dispose();
-            _instance = new Controller(context);
-        }
+        DisplayNames = ["传送点", "检查点", "区域出口", "地图目标", "首领"],
+    };
+
+    [Menu("怪物", 3)]
+    public EmptyNode MobRoot { get; set; } = new();
+    [Menu("怪物图标", 31, 3)]
+    public ToggleNode MobDisplay { get; set; } = new(true);
+    [Menu("怪物群框", "将 30 格范围内的怪物聚合为一个框，显示各稀有度数量。", parentIndex: 3)]
+    public ToggleNode MobPacks { get; set; } = new(true);
+    [Menu("最低稀有度", 32, 3)]
+    public ListNode MobMinRarity { get; set; } = new("Normal", "Normal", "Magic", "Rare", "Unique")
+    {
+        DisplayNames = ["普通", "普通", "魔法", "稀有", "传奇"],
+    };
+
+    [Menu("地图图标", "神龛、保险箱、精华、玩法机制。", 4)]
+    public ToggleNode MapIcons { get; set; } = new(true);
+    [Menu("显示隐藏图标", "游戏在你发现后才会显示的图标也显示。", parentIndex: 4)]
+    public ToggleNode HiddenIcons { get; set; } = new(true);
+    [Menu("大地图上的图标名称", 41, 4)]
+    public ToggleNode IconLabels { get; set; } = new(true);
+    [Menu("图标大小 %", 42, 4)]
+    public RangeNode<int> IconSize { get; set; } = new(100, 50, 200);
+    [Menu("图标种类", 43, 4)]
+    public ChoicesNode IconKinds { get; set; } = new(Enum.GetNames<MapIconKind>())
+    {
+        DisplayNames =
+        [
+            "传送点", "检查点", "区域出口", "神龛", "保险箱", "精华", "裂隙", "深渊", "仪式", "先祖秘藏", "永恒军团", "凋落",
+            "古灵庄园", "惊悸迷雾", "最后通牒", "夺宝奇兵", "不朽辛迪加", "穿越", "地心探索", "祭坛", "走私者秘藏", "试炼", "开关", "任务",
+        ],
+    };
+
+    public bool IsTargetEnabled(MapTargetKind kind) => TraceTargets[(int)kind];
+}
+
+/// <summary>MapHack 插件（0.3.0 插件框架，含本地汉化与个性化扩展）。</summary>
+internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
+{
+    private Controller? _controller;
+
+    public MapHack()
+    {
+        Name = "地图透视";
+        Description = "在世界视图和大地图（Tab）上生效。";
+        Order = -10;
     }
 
-    public static void Unload()
+    public override void OnLoad()
     {
-        lock (Gate)
-        {
-            _instance?.Dispose();
-            _instance = null;
-        }
+        _controller = new Controller(this, GameController.Context);
+        Settings.Hotkey.OnPressed += ToggleHotkey;
     }
 
-    internal static ushort ParseVirtualKey(string? text, out string normalized) =>
-        Controller.ParseVirtualKey(text, out normalized);
-
-    /// <summary>The MapHack tab of the Filthy Cheater menu.</summary>
-    public static void DrawSettings(IOverlayDraw ui)
+    public override void OnUnload()
     {
-        Controller? c = _instance;
-        if (c is null) ui.TextDisabled("地图透视尚未加载。");
-        else c.DrawSettingsContent(ui);
+        Settings.Hotkey.OnPressed -= ToggleHotkey;
+        _controller?.Dispose();
+        _controller = null;
     }
 
-    /// <summary>The MapHack toggle key's name, for the menu's hotkey line.</summary>
-    public static string HotkeyName => _instance?.HotkeyName ?? "F9";
+    public override void OnSettingsChanged() => _controller?.OnSettingsChanged();
+
+    public override void Render()
+    {
+        if (_controller is { } c) c.DrawOverlay(Graphics.LowLevel);
+    }
+
+    public override void DrawSettings()
+    {
+        base.DrawSettings();
+        _controller?.DrawDiagnostics(Graphics.LowLevel);
+    }
+
+    private void ToggleHotkey() => Settings.Enable.Value = !Settings.Enable.Value;
 
     private sealed class SettingsSnapshot
     {
@@ -215,6 +278,7 @@ internal static class MapHack
         ];
 
         private readonly IClientContext _context;
+        private readonly MapHack _owner;
         private readonly IOverlayService _overlay;
         private readonly List<IDisposable> _disposables = [];
         private readonly CancellationTokenSource _cts = new();
@@ -333,7 +397,6 @@ internal static class MapHack
         private float _largeMapZoom = 1.0f;
         private long _lastLargeMapProbeMs;
         private long _lastSettingsPollMs;
-        private string _hotkeyInput = "F9";
 
         // Live render telemetry (displayed in Insert settings menu and control action).
         private double _drawMsLast;
@@ -342,15 +405,14 @@ internal static class MapHack
         private float _lastOverlayFps;
         private int _framesMeasured;
 
-        public Controller(IClientContext context)
+        public Controller(MapHack owner, IClientContext context)
         {
+            _owner = owner;
             _context = context;
             _overlay = context.Game.Overlay;
 
             ReloadSettings();
 
-            _context.Settings.Changed += OnSettingsChanged;
-            _overlay.PassthroughHotkeyPressed += OnHotkeyPressed;
             _context.Game.Screens.ScreenChanged += OnScreenChanged;
             _context.Game.Lifecycle.AreaEntered += OnAreaEntered;
             _context.Game.Lifecycle.AreaLeft += OnAreaLeft;
@@ -358,7 +420,6 @@ internal static class MapHack
             _context.Game.ItemFilter.FilterReloaded += OnFilterReloaded;
 
             _disposables.Add(_context.Net.On<MapMobsSnapshot>(OnServerMobsSnapshot, "MapMobsSnapshot"));
-            _disposables.Add(_overlay.RegisterRenderer("filthy-cheater.maphack", DrawOverlay, priority: 15, drawWhenHidden: true));
             _disposables.Add(_overlay.RegisterControlAction("filthy-cheater-mod", "maphack_status", HandleStatusAction));
             _disposables.Add(_overlay.RegisterControlAction("filthy-cheater-mod", "maphack_perf", HandlePerfAction));
             _disposables.Add(_overlay.RegisterControlAction("filthy-cheater-mod", "maphack_uidump", HandleUiDumpAction));
@@ -378,8 +439,6 @@ internal static class MapHack
 
             try { SendServerSubscribe(false); } catch { }
 
-            _context.Settings.Changed -= OnSettingsChanged;
-            _overlay.PassthroughHotkeyPressed -= OnHotkeyPressed;
             _context.Game.Screens.ScreenChanged -= OnScreenChanged;
             _context.Game.Lifecycle.AreaEntered -= OnAreaEntered;
             _context.Game.Lifecycle.AreaLeft -= OnAreaLeft;
@@ -394,7 +453,7 @@ internal static class MapHack
             _cts.Dispose();
         }
 
-        private void OnSettingsChanged() => ReloadSettings();
+        internal void OnSettingsChanged() => ReloadSettings();
         private void OnScreenChanged(ScreenChangedEventArgs _) => _nativeUiDirty = true;
         private void OnNativeUiPacket(ObservedPacketEventArgs _) => _nativeUiDirty = true;
 
@@ -577,40 +636,6 @@ internal static class MapHack
             MapHackPerf.CountPathJobCancelled();
         }
 
-        private void OnHotkeyPressed(ushort vk)
-        {
-            SettingsSnapshot s = _settings;
-            if (vk != s.HotkeyVk) return;
-
-            bool next = !s.MapHack;
-            _context.Settings.SetRawValue("mapHack", next);
-            // Reload immediately in case NullModSettingsService is active in a headless test host.
-            if (_settings.MapHack != next)
-            {
-                SettingsSnapshot copy = CloneSettings(_settings);
-                copy.MapHack = next;
-                _settings = copy;
-            }
-
-            if (!next)
-            {
-                _tracePaths = [];
-                Interlocked.Increment(ref _pathGeneration);
-                try { _pathJobCts?.Cancel(); } catch { }
-            }
-            else
-            {
-                _lastPathLaunchMs = 0;
-                _lastMobRefreshMs = 0;
-                _lastTargetRefreshMs = 0;
-                _lastIconRefreshMs = 0;
-                ResetAdaptiveRefreshIntervals();
-                _pathDirty = true;
-            }
-
-            SyncServerSubscription(force: false);
-        }
-
         private void OnAreaEntered(AreaEventArgs args)
         {
             InvalidateAreaState(keepAreaId: args.AreaId);
@@ -706,35 +731,33 @@ internal static class MapHack
         {
             try
             {
-                IReadOnlyDictionary<string, object?> raw = _context.Settings.GetRawValues();
+                MapHackSettings st = _owner.Settings;
                 var next = new SettingsSnapshot
                 {
-                    MapHack = ReadBool(raw, "mapHack", defaultValue: false),
-                    Reveal = ReadBool(raw, "reveal", defaultValue: true),
-                    TraceLines = ReadBool(raw, "traceLines", defaultValue: true),
-                    TraceTargetMask = ReadTargetMask(raw, "traceTargets"),
-                    MobDisplay = ReadBool(raw, "mobDisplay", defaultValue: true),
-                    MobPacks = ReadBool(raw, "mobPacks", defaultValue: true),
-                    MobMinRarity = ParseRarity(ReadString(raw, "mobMinRarity", "normal")),
-                    RedStarLoot = ReadBool(raw, "redStarLoot", defaultValue: true),
-                    MapIcons = ReadBool(raw, "mapIcons", defaultValue: true),
-                    HiddenIcons = ReadBool(raw, "hiddenIcons", defaultValue: true),
-                    IconMask = FilthyCheater.Client.MapIcons.Mask(RawSettings.List(raw, "iconKinds")),
-                    IconScale = Math.Clamp(RawSettings.Int(raw, "iconSize", 100), 50, 200) / 100f,
-                    IconLabels = ReadBool(raw, "iconLabels", defaultValue: true),
-                    MaxTargets = Math.Clamp(RawSettings.Int(raw, "maxTraceTargets", 6), 1, 12),
-                    HideOnNativeUi = ReadBool(raw, "hideOnNativeUi", defaultValue: true),
-                    MapOpacity = ReadFloat(raw, "mapOpacity", defaultValue: 100f, MinMapOpacity, 100f),
-                    ForceLargeMap = ReadBool(raw, "forceLargeMap", defaultValue: false),
-                    LargeMapZoom = ReadFloat(raw, "largeMapZoom", defaultValue: 1.0f, MinLargeMapZoom, MaxLargeMapZoom),
-                    Hotkey = ReadString(raw, "hotkey", "F9"),
+                    MapHack = st.Enable,
+                    Reveal = st.Reveal,
+                    TraceLines = st.TraceLines,
+                    TraceTargetMask = (byte)(st.TraceTargets.Value & 0xFF),
+                    MobDisplay = st.MobDisplay,
+                    MobPacks = st.MobPacks,
+                    MobMinRarity = (byte)Math.Clamp(st.MobMinRarity.Index, 0, 3),
+                    RedStarLoot = st.RedStarLoot,
+                    MapIcons = st.MapIcons,
+                    HiddenIcons = st.HiddenIcons,
+                    IconMask = st.IconKinds.Value,
+                    IconScale = Math.Clamp(st.IconSize.Value, 50, 200) / 100f,
+                    IconLabels = st.IconLabels,
+                    MaxTargets = Math.Clamp(st.MaxTraceTargets.Value, 1, 12),
+                    HideOnNativeUi = st.HideOnNativeUi,
+                    MapOpacity = Math.Clamp(st.MapOpacity.Value, MinMapOpacity, 100f),
+                    ForceLargeMap = st.ForceLargeMap,
+                    LargeMapZoom = Math.Clamp(st.LargeMapZoom.Value, MinLargeMapZoom, MaxLargeMapZoom),
+                    Hotkey = st.Hotkey.Name,
+                    HotkeyVk = st.Hotkey.Value,
                 };
-                next.HotkeyVk = ParseVirtualKey(next.Hotkey, out string normalizedKey);
-                next.Hotkey = normalizedKey;
 
                 SettingsSnapshot prev = _settings;
                 _settings = next;
-                _hotkeyInput = next.Hotkey;
                 _forceLargeMap = next.ForceLargeMap;
                 _largeMapZoom = next.LargeMapZoom;
 
@@ -771,15 +794,32 @@ internal static class MapHack
                     _lootBackoffUntilMs = 0;
                 }
                 if (prev.HideOnNativeUi != next.HideOnNativeUi) _nativeUiDirty = true;
-                if (prev.MapHack != next.MapHack) ResetAdaptiveRefreshIntervals();
-                if (prev.MapHack != next.MapHack || prev.MobDisplay != next.MobDisplay || prev.MobPacks != next.MobPacks)
+                if (prev.MapHack != next.MapHack)
+                {
+                    ResetAdaptiveRefreshIntervals();
+                    if (!next.MapHack)
+                    {
+                        _tracePaths = [];
+                        CancelInFlightPathJob();
+                    }
+                    else
+                    {
+                        _lastPathLaunchMs = 0;
+                        _lastMobRefreshMs = 0;
+                        _lastTargetRefreshMs = 0;
+                        _lastIconRefreshMs = 0;
+                        _pathDirty = true;
+                    }
+                    SyncServerSubscription(force: false);
+                }
+                if (prev.MobDisplay != next.MobDisplay || prev.MobPacks != next.MobPacks)
                 {
                     SyncServerSubscription(force: false);
                 }
             }
             catch
             {
-                // Keep previous settings snapshot on malformed override files.
+                // Keep previous settings snapshot if a plugin setting cannot be read.
             }
         }
 
@@ -819,17 +859,9 @@ internal static class MapHack
             }
         }
 
-        private void DrawOverlay(IOverlayDraw ui)
+        internal void DrawOverlay(IOverlayDraw ui)
         {
-            bool cjkFontPushed = OverlayCjkFont.Push(ui);
-            try
-            {
-                DrawOverlayCore(ui);
-            }
-            finally
-            {
-                OverlayCjkFont.Pop(ui, cjkFontPushed);
-            }
+            DrawOverlayCore(ui);
         }
 
         private void DrawOverlayCore(IOverlayDraw ui)
@@ -838,9 +870,6 @@ internal static class MapHack
             MapHackPerf.BeginFrame();
 
             SettingsSnapshot s = _settings;
-            // Always register our toggle hotkey so F9 works even while MapHack is off.
-            ui.SetPassthroughHotkeys([s.HotkeyVk]);
-
             long now = Environment.TickCount64;
             if (now - _lastSettingsPollMs >= SettingsPollIntervalMs)
             {
@@ -1298,7 +1327,7 @@ internal static class MapHack
                 {
                     CancellationToken ct = cts.Token;
                     ct.ThrowIfCancellationRequested();
-                    MapHackPath.WalkGrid grid = MapHackPath.BuildWalkGrid(snap, ct, doorHints);
+                    MapHackPath.WalkGrid grid = MapHackPath.BuildWalkGrid(snap, cancellationToken: ct, doorHints: doorHints);
                     ct.ThrowIfCancellationRequested();
                     MapHackPath.ContourSegment[] contours = MapHackPath.ExtractContours(grid, ct);
                     ct.ThrowIfCancellationRequested();
@@ -1516,7 +1545,7 @@ internal static class MapHack
             _packs = buildPacks ? MapHackDraw.ClusterMobs(sorted, playerGx, playerGy) : [];
         }
 
-        private bool IsHostileMonster(WorldEntitySnapshot e) => Monsters.IsHostile(_context.Game.World, e, _hostileCache);
+        private bool IsHostileMonster(WorldEntitySnapshot e) => _owner.GameController.EntityListWrapper.IsHostile(e);
 
         private static bool IsBossMetadata(string? path)
         {
@@ -2224,213 +2253,8 @@ internal static class MapHack
             });
         }
 
-        internal string HotkeyName => _settings.Hotkey;
-
-        internal void DrawSettingsContent(IOverlayDraw ui)
+        internal void DrawDiagnostics(IOverlayDraw ui)
         {
-            SettingsSnapshot s = _settings;
-
-            bool mapHack = s.MapHack;
-            if (ui.Checkbox($"启用地图透视（{s.Hotkey}）", ref mapHack))
-            {
-                _context.Settings.SetRawValue("mapHack", mapHack);
-                ReloadSettings();
-                SyncServerSubscription(force: false);
-            }
-
-            ui.SeparatorText("叠加图层");
-            ui.BeginDisabled(!mapHack);
-
-            bool hideOnNativeUi = s.HideOnNativeUi;
-            if (ui.Checkbox("原生界面打开时隐藏", ref hideOnNativeUi))
-            {
-                _context.Settings.SetRawValue("hideOnNativeUi", hideOnNativeUi);
-                ReloadSettings();
-                SyncServerSubscription(force: false);
-            }
-
-            float mapOpacity = s.MapOpacity;
-            if (ui.SliderFloat("地图透明度", ref mapOpacity, MinMapOpacity, 100f, "%.0f%%"))
-            {
-                mapOpacity = Math.Clamp(mapOpacity, MinMapOpacity, 100f);
-                _context.Settings.SetRawValue("mapOpacity", mapOpacity);
-                ReloadSettings();
-            }
-
-            bool reveal = s.Reveal;
-            if (ui.Checkbox("显示地图轮廓（行进方格算法）", ref reveal))
-            {
-                _context.Settings.SetRawValue("reveal", reveal);
-                ReloadSettings();
-            }
-
-            bool traceLines = s.TraceLines;
-            if (ui.Checkbox("A* 追踪线和目标图标", ref traceLines))
-            {
-                _context.Settings.SetRawValue("traceLines", traceLines);
-                ReloadSettings();
-                SyncServerSubscription(force: false);
-            }
-
-            if (traceLines)
-            {
-                ui.Indent(16f);
-                int maxTargets = s.MaxTargets;
-                ui.SetNextItemWidth(180f);
-                if (ui.SliderInt("路径目标数量上限", ref maxTargets, 1, 12))
-                {
-                    _context.Settings.SetRawValue("maxTraceTargets", maxTargets);
-                    ReloadSettings();
-                }
-                byte mask = s.TraceTargetMask;
-                bool maskChanged = false;
-                for (int i = 0; i < TargetOptions.Length; i++)
-                {
-                    var (kind, _, label) = TargetOptions[i];
-                    bool enabled = (mask & (1 << (int)kind)) != 0;
-                    if (ui.Checkbox(label, ref enabled))
-                    {
-                        if (enabled) mask |= (byte)(1 << (int)kind);
-                        else mask &= (byte)~(1 << (int)kind);
-                        maskChanged = true;
-                    }
-                }
-                if (maskChanged)
-                {
-                    var chosen = new List<string>(TargetOptions.Length);
-                    for (int i = 0; i < TargetOptions.Length; i++)
-                    {
-                        if ((mask & (1 << (int)TargetOptions[i].Kind)) != 0) chosen.Add(TargetOptions[i].Key);
-                    }
-                    _context.Settings.SetRawValue("traceTargets", chosen);
-                    ReloadSettings();
-                    SyncServerSubscription(force: false);
-                }
-                ui.Unindent(16f);
-            }
-
-            ui.SeparatorText("怪物与怪群");
-
-            bool mobDisplay = s.MobDisplay;
-            if (ui.Checkbox("敌对怪物图标（上限 300）", ref mobDisplay))
-            {
-                _context.Settings.SetRawValue("mobDisplay", mobDisplay);
-                ReloadSettings();
-                SyncServerSubscription(force: false);
-            }
-
-            bool mobPacks = s.MobPacks;
-            if (ui.Checkbox("怪物群框（30 格范围，上限 40）", ref mobPacks))
-            {
-                _context.Settings.SetRawValue("mobPacks", mobPacks);
-                ReloadSettings();
-                SyncServerSubscription(force: false);
-            }
-
-            int rarityIdx = Math.Clamp((int)s.MobMinRarity, 0, RarityChoices.Length - 1);
-            ui.SetNextItemWidth(160f);
-            if (ui.Combo("最低稀有度", ref rarityIdx, RarityLabels))
-            {
-                _context.Settings.SetRawValue("mobMinRarity", RarityChoices[rarityIdx]);
-                ReloadSettings();
-            }
-
-            ui.SeparatorText("地图图标");
-
-            bool mapIcons = s.MapIcons;
-            if (ui.Checkbox("地图图标（神龛、保险箱、精华、玩法机制）", ref mapIcons))
-            {
-                _context.Settings.SetRawValue("mapIcons", mapIcons);
-                ReloadSettings();
-            }
-
-            bool hiddenIcons = s.HiddenIcons;
-            if (ui.Checkbox("显示隐藏图标（发现前也显示）", ref hiddenIcons))
-            {
-                _context.Settings.SetRawValue("hiddenIcons", hiddenIcons);
-                ReloadSettings();
-                _lastIconRefreshMs = 0;
-            }
-
-            bool iconLabels = s.IconLabels;
-            if (ui.Checkbox("在大地图上显示名称", ref iconLabels))
-            {
-                _context.Settings.SetRawValue("iconLabels", iconLabels);
-                ReloadSettings();
-            }
-
-            int iconSize = (int)MathF.Round(s.IconScale * 100f);
-            ui.SetNextItemWidth(180f);
-            if (ui.SliderInt("图标大小 %", ref iconSize, 50, 200))
-            {
-                _context.Settings.SetRawValue("iconSize", iconSize);
-                ReloadSettings();
-            }
-
-            // Content always goes out, as with tabs: LECE skips it natively while the header is closed.
-            ui.BeginCollapsingHeader("图标种类");
-            {
-                uint iconMask = s.IconMask;
-                string[] keys = FilthyCheater.Client.MapIcons.KindKeys;
-                bool kindsChanged = false;
-                for (int i = 0; i < keys.Length; i++)
-                {
-                    bool kindOn = (iconMask & (1u << i)) != 0;
-                    if (i % 3 != 0) ui.SameLine(150f * (i % 3));
-                    if (ui.Checkbox(MapIcons.KindLabels[i] + "##icon" + i, ref kindOn))
-                    {
-                        iconMask = kindOn ? iconMask | (1u << i) : iconMask & ~(1u << i);
-                        kindsChanged = true;
-                    }
-                }
-                if (kindsChanged)
-                {
-                    _context.Settings.SetRawValue("iconKinds", keys.Where((_, i) => (iconMask & (1u << i)) != 0).ToList());
-                    ReloadSettings();
-                }
-            }
-            ui.EndCollapsingHeader();
-
-            ui.SeparatorText("战利品");
-
-            bool redStarLoot = s.RedStarLoot;
-            if (ui.Checkbox("红星物品（来自你的物品过滤器）", ref redStarLoot))
-            {
-                _context.Settings.SetRawValue("redStarLoot", redStarLoot);
-                ReloadSettings();
-            }
-
-            ui.SeparatorText("大地图叠加（Tab）");
-            bool forceLargeMap = s.ForceLargeMap;
-            if (ui.Checkbox("强制大地图叠加模式", ref forceLargeMap))
-            {
-                _context.Settings.SetRawValue("forceLargeMap", forceLargeMap);
-                ReloadSettings();
-            }
-            ui.SetNextItemWidth(180f);
-            float largeMapZoom = s.LargeMapZoom;
-            if (ui.SliderFloat("大地图缩放", ref largeMapZoom, MinLargeMapZoom, MaxLargeMapZoom, "%.2fx"))
-            {
-                largeMapZoom = Math.Clamp(largeMapZoom, MinLargeMapZoom, MaxLargeMapZoom);
-                _largeMapZoom = largeMapZoom;
-                _context.Settings.SetRawValue("largeMapZoom", largeMapZoom);
-                ReloadSettings();
-            }
-
-            ui.EndDisabled();
-
-            ui.SeparatorText("热键与诊断");
-            ui.SetNextItemWidth(110f);
-            OverlayInputTextResult hkRes = ui.InputText("切换键", ref _hotkeyInput, "F9", 16, OverlayInputTextFlags.EnterReturnsTrue);
-            ui.SameLine();
-            if (hkRes.Submitted || ui.SmallButton("应用"))
-            {
-                ParseVirtualKey(_hotkeyInput, out string normalized);
-                _hotkeyInput = normalized;
-                _context.Settings.SetRawValue("hotkey", normalized);
-                ReloadSettings();
-            }
-
             bool hasServerSnap;
             int serverMobCount = 0;
             lock (_serverGate)
@@ -2668,205 +2492,5 @@ internal static class MapHack
             ItemRarity.Unique => 3,
             _ => 0,
         };
-
-        private static SettingsSnapshot CloneSettings(SettingsSnapshot src) => new()
-        {
-            MapHack = src.MapHack,
-            Reveal = src.Reveal,
-            TraceLines = src.TraceLines,
-            TraceTargetMask = src.TraceTargetMask,
-            MobDisplay = src.MobDisplay,
-            MobPacks = src.MobPacks,
-            MobMinRarity = src.MobMinRarity,
-            MapIcons = src.MapIcons,
-            HiddenIcons = src.HiddenIcons,
-            IconMask = src.IconMask,
-            IconScale = src.IconScale,
-            IconLabels = src.IconLabels,
-            MaxTargets = src.MaxTargets,
-            RedStarLoot = src.RedStarLoot,
-            HideOnNativeUi = src.HideOnNativeUi,
-            MapOpacity = src.MapOpacity,
-            ForceLargeMap = src.ForceLargeMap,
-            LargeMapZoom = src.LargeMapZoom,
-            Hotkey = src.Hotkey,
-            HotkeyVk = src.HotkeyVk,
-        };
-
-        private static bool ReadBool(IReadOnlyDictionary<string, object?> raw, string key, bool defaultValue) =>
-            RawSettings.Bool(raw, key, defaultValue);
-
-        private static string ReadString(IReadOnlyDictionary<string, object?> raw, string key, string defaultValue) =>
-            RawSettings.String(raw, key, defaultValue);
-
-        private static float ReadFloat(
-            IReadOnlyDictionary<string, object?> raw,
-            string key,
-            float defaultValue,
-            float min,
-            float max)
-        {
-            if (!TryGetCaseInsensitive(raw, key, out object? val) || val is null) return defaultValue;
-
-            double parsed;
-            if (val is JsonElement je)
-            {
-                if (je.ValueKind == JsonValueKind.Number && je.TryGetDouble(out double number)) parsed = number;
-                else if (je.ValueKind == JsonValueKind.String
-                    && double.TryParse(je.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double textNumber))
-                {
-                    parsed = textNumber;
-                }
-                else return defaultValue;
-            }
-            else
-            {
-                parsed = val switch
-                {
-                    float f => f,
-                    double d => d,
-                    decimal m => (double)m,
-                    int i => i,
-                    long l => l,
-                    short s => s,
-                    byte b => b,
-                    string str when double.TryParse(str, NumberStyles.Float, CultureInfo.InvariantCulture, out double textNumber) => textNumber,
-                    _ => double.NaN,
-                };
-            }
-
-            float value = (float)parsed;
-            return float.IsFinite(value) ? Math.Clamp(value, min, max) : defaultValue;
-        }
-
-        private static byte ReadTargetMask(IReadOnlyDictionary<string, object?> raw, string key)
-        {
-            if (!TryGetCaseInsensitive(raw, key, out object? val) || val is null)
-            {
-                return SettingsSnapshot.AllTargetsMask;
-            }
-
-            byte mask = 0;
-            bool parsedAny = false;
-
-            if (val is JsonElement je)
-            {
-                if (je.ValueKind == JsonValueKind.Array)
-                {
-                    parsedAny = true;
-                    foreach (JsonElement item in je.EnumerateArray())
-                    {
-                        if (item.ValueKind == JsonValueKind.String) AddTargetName(item.GetString(), ref mask);
-                    }
-                }
-                else if (je.ValueKind == JsonValueKind.String)
-                {
-                    parsedAny = true;
-                    foreach (string part in (je.GetString() ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    {
-                        AddTargetName(part, ref mask);
-                    }
-                }
-            }
-            else if (val is string str)
-            {
-                parsedAny = true;
-                foreach (string part in str.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                {
-                    AddTargetName(part, ref mask);
-                }
-            }
-            else if (val is IEnumerable enumerable)
-            {
-                parsedAny = true;
-                foreach (object? item in enumerable)
-                {
-                    AddTargetName(item?.ToString(), ref mask);
-                }
-            }
-
-            return parsedAny ? mask : SettingsSnapshot.AllTargetsMask;
-        }
-
-        private static void AddTargetName(string? name, ref byte mask)
-        {
-            if (string.IsNullOrWhiteSpace(name)) return;
-            switch (name.Trim().ToLowerInvariant())
-            {
-                case "waypoint": mask |= 1 << (int)MapTargetKind.Waypoint; break;
-                case "checkpoint": mask |= 1 << (int)MapTargetKind.Checkpoint; break;
-                case "exit": mask |= 1 << (int)MapTargetKind.Exit; break;
-                case "objective": mask |= 1 << (int)MapTargetKind.Objective; break;
-                case "boss": mask |= 1 << (int)MapTargetKind.Boss; break;
-            }
-        }
-
-        private static byte ParseRarity(string rarity) => rarity.Trim().ToLowerInvariant() switch
-        {
-            "magic" => 1,
-            "rare" => 2,
-            "unique" => 3,
-            _ => 0,
-        };
-
-        private static bool TryGetCaseInsensitive(IReadOnlyDictionary<string, object?> raw, string key, out object? value) =>
-            RawSettings.TryGet(raw, key, out value);
-
-        internal static ushort ParseVirtualKey(string? text, out string normalized)
-        {
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                normalized = "F9";
-                return 0x78;
-            }
-
-            string t = text.Trim().ToUpperInvariant();
-            if (t.StartsWith("F", StringComparison.Ordinal)
-                && int.TryParse(t.AsSpan(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int fn)
-                && fn >= 1 && fn <= 24)
-            {
-                normalized = $"F{fn}";
-                return (ushort)(0x6F + fn);
-            }
-
-            if (t.Length == 1 && ((t[0] >= 'A' && t[0] <= 'Z') || (t[0] >= '0' && t[0] <= '9')))
-            {
-                normalized = t;
-                return t[0];
-            }
-
-            switch (t)
-            {
-                case "INSERT" or "INS": normalized = "Insert"; return 0x2D;
-                case "DELETE" or "DEL": normalized = "Delete"; return 0x2E;
-                case "HOME": normalized = "Home"; return 0x24;
-                case "END": normalized = "End"; return 0x23;
-                case "PAGEUP" or "PGUP": normalized = "PageUp"; return 0x21;
-                case "PAGEDOWN" or "PGDN": normalized = "PageDown"; return 0x22;
-                case "TAB": normalized = "Tab"; return 0x09;
-                case "PAUSE": normalized = "Pause"; return 0x13;
-                case "SCROLL" or "SCROLLLOCK": normalized = "ScrollLock"; return 0x91;
-                case "~" or "`" or "OEM3": normalized = "Oem3"; return 0xC0;
-            }
-
-            if (t.StartsWith("NUM", StringComparison.Ordinal)
-                && int.TryParse(t.AsSpan(3), NumberStyles.Integer, CultureInfo.InvariantCulture, out int num)
-                && num >= 0 && num <= 9)
-            {
-                normalized = $"Num{num}";
-                return (ushort)(0x60 + num);
-            }
-
-            if (t.StartsWith("0X", StringComparison.Ordinal)
-                && ushort.TryParse(t.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ushort hex)
-                && hex > 0)
-            {
-                normalized = $"0x{hex:X2}";
-                return hex;
-            }
-
-            normalized = "F9";
-            return 0x78;
-        }
     }
 }

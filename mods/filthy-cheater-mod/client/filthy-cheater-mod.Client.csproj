@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The LECE client half (MapHack overlay, F9). Built beside the server half when the LECE SDK is there; LECE's client
+  <!-- The LECE client half (plugin framework in Core/, built-in plugins in Plugins/). Built beside the server half when the LECE SDK is there; LECE's client
        host loads it from Client\Mods\filthy-cheater-mod\. -->
   <PropertyGroup>
     <ModId>filthy-cheater-mod</ModId>
@@ -12,10 +12,9 @@
     <Reference Remove="@(Reference)" />
     <Reference Include="LocalExile.Client.Sdk" HintPath="$(LeceSdk)" Private="false" />
     <None Remove="mod.json" />
-    <None Remove="settings.json" />
     <EmbeddedResource Include="localization/NotoSansSC-Regular.ttf" LogicalName="filthy-cheater-zh.NotoSansSC-Regular.ttf" />
   </ItemGroup>
-  <!-- <output>\client\ holds the DLL, settings.json (the switches LECE's mod menu shows) and the server's mod.json without
+  <!-- <output>\client\ holds the DLL and the server's mod.json without
        its server dependencies (the client loader would refuse them). A build into a LocalExile folder (no ModOutput) also
        puts it into <LocalExile>\Client\Mods\filthy-cheater-mod\. -->
   <Target Name="LeceClientFolder" AfterTargets="Build">
@@ -23,8 +22,11 @@
       <ClientDir>$(OutputPath)client\</ClientDir>
       <ClientManifest>$([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\mod.json')), '"depends":\s*\[[^\]]*\]', '"depends": []'))</ClientManifest>
     </PropertyGroup>
-    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll;settings.json" DestinationFolder="$(ClientDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll" DestinationFolder="$(ClientDir)" SkipUnchangedFiles="true" />
     <WriteLinesToFile File="$(ClientDir)mod.json" Lines="$(ClientManifest)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <!-- LECE's switches of 0.2.0: the framework has its own settings now. -->
+    <Delete Files="$(ClientDir)settings.json;$(OutputPath)client-settings.json" />
+    <Delete Condition="'$(ModOutput)' == '' and '$(LocalExileRoot)' != ''" Files="$(LocalExileDir)Client\Mods\$(ModId)\settings.json" />
     <ItemGroup>
       <ClientFiles Include="$(ClientDir)*" />
     </ItemGroup>

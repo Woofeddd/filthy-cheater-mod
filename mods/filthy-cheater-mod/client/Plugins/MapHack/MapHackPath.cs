@@ -229,12 +229,13 @@ internal static class MapHackPath
     /// </summary>
     public static WalkGrid BuildWalkGrid(
         TerrainGridSnapshot snap,
+        int step = 0,
         CancellationToken cancellationToken = default,
         IReadOnlyList<DoorHint>? doorHints = null)
     {
         int fw = snap.Info.Width;
         int fh = snap.Info.Height;
-        int step = Math.Max(fw, fh) > 900 ? 4 : 2;
+        if (step == 0) step = Math.Max(fw, fh) > 900 ? 4 : 2;
         int cw = Math.Max(1, (fw + step - 1) / step);
         int ch = Math.Max(1, (fh + step - 1) / step);
         byte[] walk = new byte[cw * ch];
