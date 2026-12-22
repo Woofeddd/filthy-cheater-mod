@@ -126,6 +126,15 @@ internal static class MapIcons
 
     public static bool TryClassify(string iconId, out MapIconKind kind, out string label)
     {
+        // "Some monster is here" markers are shared by many mechanics (BlightMonster is also baked into every
+        // Breach Hive Hiveborn) and are not league objectives. Drawing them as Blight used to cover a Hive with
+        // "凋落" labels; targets already skip any icon id containing "Monster" for the same reason.
+        if (iconId.Contains("Monster", StringComparison.OrdinalIgnoreCase))
+        {
+            kind = default;
+            label = string.Empty;
+            return false;
+        }
         foreach (var (key, k, l) in Rules)
         {
             if (iconId.Contains(key, StringComparison.OrdinalIgnoreCase))
