@@ -85,9 +85,7 @@ internal sealed class MapsExchange : BaseSettingsPlugin<MapsExchangeSettings>
     GameInput _input = null!;
     AtlasSnapshot? _atlas;
     HashSet<string> _completed = [], _bonus = [];
-    NodesOnScreen _shown = null!;
-    readonly Dictionary<(nint, int), int> _tried = [];
-    long _nextLook;
+    AtlasScreenDetector _atlasScreen = null!;
 
     public MapsExchange()
     {
@@ -96,13 +94,13 @@ internal sealed class MapsExchange : BaseSettingsPlugin<MapsExchangeSettings>
         _items = new(ReadItems, 150);
     }
 
-    public override void OnLoad() => (_input, _shown) = (new GameInput(GameController), new NodesOnScreen(GameController));
-
-    public override void AreaChange(AreaInfo area)
+    public override void OnLoad()
     {
-        _shown.Forget();
-        _tried.Clear();
+        _input = new GameInput(GameController);
+        _atlasScreen = new AtlasScreenDetector(GameController);
     }
+
+    public override void AreaChange(AreaInfo area) => _atlasScreen.Forget();
 
     public override void Tick()
     {
@@ -129,35 +127,9 @@ internal sealed class MapsExchange : BaseSettingsPlugin<MapsExchangeSettings>
         else if (screens.IsPanelOpen(GamePanel.MapDevice) || screens.IsPanelOpen(GamePanel.AtlasPassiveTree)) DrawList(_atlas);
     }
 
-    /// <summary>LECE has no name for the Atlas: it is a panel as big as the screen whose parts lie as the maps of the game's table.</summary>
-    PassiveTree.Fit? FindAtlas(AtlasSnapshot atlas)
-    {
-        const long LookMs = 500;
-        const int FewestParts = 50, MostTries = 3, NodesOwnParts = 100;
-        if (_shown.Current() is { } fit) return fit;
-        if (_shown.IsSearching || Environment.TickCount64 < _nextLook) return null;
-        _nextLook = Environment.TickCount64 + LookMs;
-        if (_shown.IsFound)
-        {
-            // It was closed.
-            _shown.Forget();
-            _tried.Clear();
-        }
-        if ((GameController.Game.Screens.GetPanelControl(GamePanel.Minimap)?.Parent ?? GameController.Game.Ui.GetRootControl()) is not { } hud) return null;
-        List<Vector2> nodes = [.. atlas.Nodes.Where(n => n.Tier > 0 || n.Unique).Select(n => new Vector2(n.X, n.Y))];
-        Vector2 screen = Graphics.ScreenSize;
-        foreach (IUiControl panel in hud.GetChildren())
-        {
-            if (!panel.Visible || !GameController.TryGetScreenRect(panel.Rect, out Vector2 min, out Vector2 max) || max.X - min.X < screen.X * 0.8f || max.Y - min.Y < screen.Y * 0.8f) continue;
-            IReadOnlyList<IUiControl> parts = NodesOnScreen.MostChildren(panel, NodesOwnParts);
-            var key = (panel.NativeHandle, parts.Count);
-            if (parts.Count < FewestParts || _tried.GetValueOrDefault(key) >= MostTries) continue;
-            _tried[key] = _tried.GetValueOrDefault(key) + 1;
-            _shown.Find(panel, parts, nodes, (n, c) => PassiveTree.AlignAtlas(n, c, out var pairs) is null ? null : pairs);
-            break;
-        }
-        return null;
-    }
+    /// <summary>LECE has no name for the Atlas: shared detector verifies the map-node controls by alignment.</summary>
+    PassiveTree.Fit? FindAtlas(AtlasSnapshot atlas) =>
+        _atlasScreen.Find(atlas, GameController.Game.Screens, Graphics.ScreenSize);
 
     /// <summary>In the original's measures: a circle of 30 around each map, the name above it, at the zoom of the Atlas.</summary>
     void DrawAtlas(AtlasSnapshot atlas, PassiveTree.Fit fit)

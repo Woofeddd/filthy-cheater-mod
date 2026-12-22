@@ -21,7 +21,8 @@ public sealed class CheaterClient : IClientMod
         _ticks = new("插件 Tick", "依次执行各插件的 Tick。");
     double _frameMs;
     IDisposable? _first, _last;
-    long _nextEntities, _nextHousekeeping;
+    long _nextEntities, _nextHousekeeping, _nextConsumerCheck;
+    bool _entityConsumersWanted;
     (string, uint) _lastArea;
     bool _coreDirty, _capturing, _areaChanged = true;
 
@@ -121,16 +122,23 @@ public sealed class CheaterClient : IClientMod
             // The shared snapshot is expensive (a full native read + dictionary copy). Update it only for an
             // enabled plugin that actually consumes it; e.g. MapHack has its own adaptive World queries and must
             // not keep the 60 Hz all-entity read alive by itself.
-            bool wanted = false;
-            foreach (PluginWrapper plugin in _plugins.Plugins)
+            // Scanning every plugin is cheap but not free; IconsBuilder's answer also depends on MinimapIcons, so a
+            // short cache is simpler than wiring setting-change notifications. 250 ms changes are invisible to users.
+            if (now >= _nextConsumerCheck)
             {
-                if (plugin.IsEnable && plugin.Error is null && plugin.Plugin.WantsEntitySnapshots)
+                _nextConsumerCheck = now + 250;
+                bool wanted = false;
+                foreach (PluginWrapper plugin in _plugins.Plugins)
                 {
-                    wanted = true;
-                    break;
+                    if (plugin.IsEnable && plugin.Error is null && plugin.Plugin.WantsEntitySnapshots)
+                    {
+                        wanted = true;
+                        break;
+                    }
                 }
+                _entityConsumersWanted = wanted;
             }
-            if (wanted)
+            if (_entityConsumersWanted)
             {
                 _nextEntities = now + 1000 / _settings.EntitiesUpdate;
                 _entities.TickAction(_game.EntityListWrapper.Update);

@@ -37,7 +37,9 @@ internal sealed class IconsBuilderSettings : ISettings
     public ToggleNode HidePlayers { get; set; } = new(false);
     [Menu("隐藏召唤生物")]
     public ToggleNode HideMinions { get; set; } = new(false);
-    public ToggleNode Enable { get; set; } = new(true);
+    // Its output is drawn only by MinimapIcons (off by default). The dynamic WantsEntitySnapshots guard already
+    // stops the cost, but an enabled producer with no consumer is misleading; opt in when MinimapIcons is used.
+    public ToggleNode Enable { get; set; } = new(false);
 }
 
 /// <summary>Decides which entity gets which icon. MinimapIcons draws them.</summary>

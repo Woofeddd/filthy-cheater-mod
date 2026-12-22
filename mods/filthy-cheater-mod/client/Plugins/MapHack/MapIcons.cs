@@ -5,10 +5,37 @@ namespace FilthyCheater.Client;
 internal enum MapIconKind : byte
 {
     Waypoint, Checkpoint, Exit, Shrine, Strongbox, Essence, Breach, Abyss, Ritual, Expedition, Legion, Blight, Harvest,
-    Delirium, Ultimatum, Heist, Syndicate, Incursion, Delve, Altar, Smuggler, Trial, Switch, Quest,
+    Delirium, Ultimatum, Heist, Syndicate, Incursion, Delve, Altar, Smuggler, Trial, Switch, Quest, MapOre,
 }
 
-internal readonly record struct MapIcon(MapIconKind Kind, string Label, float Gx, float Gy, float Wx, float Wy, float Wz);
+internal readonly record struct MapIcon(MapIconKind Kind, string Label, float Gx, float Gy, float Wx, float Wy, float Wz, uint EntityId = 0);
+
+/// <summary>
+/// Remember which minimap icons were already revealed, per area instance (area id + generation seed). The old set
+/// was cleared on every area change, so completed hidden icons came back after returning from the hideout to the
+/// same map instance, and entity ids from one area could collide with another area.
+/// </summary>
+internal sealed class IconRevealMemory
+{
+    const int MaxAreas = 24;
+    readonly Dictionary<string, HashSet<uint>> _sets = new(StringComparer.Ordinal);
+    readonly Queue<string> _order = new();
+
+    public HashSet<uint> ForArea(string? key)
+    {
+        if (string.IsNullOrEmpty(key)) return [];
+        if (_sets.TryGetValue(key, out HashSet<uint>? found)) return found;
+        HashSet<uint> set = [];
+        _sets[key] = set;
+        _order.Enqueue(key);
+        while (_sets.Count > MaxAreas && _order.Count > 0)
+        {
+            string oldest = _order.Dequeue();
+            if (!string.Equals(oldest, key, StringComparison.Ordinal)) _sets.Remove(oldest);
+        }
+        return set;
+    }
+}
 
 /// <summary>
 /// Map icons: every minimap icon of the area (the game's hidden ones too: strongboxes, shrines, essences, league
@@ -45,6 +72,7 @@ internal static class MapIcons
         ("T", OverlayColors.Rgba(255, 255, 160, 255)),  // Trial
         ("Sw", OverlayColors.Rgba(180, 180, 180, 255)), // Switch
         ("Q", OverlayColors.Rgba(120, 255, 255, 255)),  // Quest
+        ("Or", OverlayColors.Rgba(240, 205, 120, 255)), // MapOre (Settlers map ore, not Delve)
     ];
 
     private static readonly uint BaseOutline = OverlayColors.Rgba(8, 10, 14, 225);
@@ -84,14 +112,12 @@ internal static class MapIcons
         ("Expedition", MapIconKind.Expedition, "先祖秘藏"),
         ("Legion", MapIconKind.Legion, "永恒军团"),
         ("Blight", MapIconKind.Blight, "凋落"),
-        ("Harvest", MapIconKind.Harvest, "古灵庄园"),
         ("Delirium", MapIconKind.Delirium, "惊悸迷雾"),
         ("Ultimatum", MapIconKind.Ultimatum, "最后通牒"),
         ("Heist", MapIconKind.Heist, "夺宝奇兵"),
-        ("Betrayal", MapIconKind.Syndicate, "不朽辛迪加"),
+        ("BetrayalSymbol", MapIconKind.Syndicate, "不朽辛迪加"),
         ("Incursion", MapIconKind.Incursion, "穿越"),
-        ("OreType", MapIconKind.Delve, "地心探索"),
-        ("Delve", MapIconKind.Delve, "地心探索"),
+        ("DelveMineralVein", MapIconKind.Delve, "地心探索"),
         ("Altar", MapIconKind.Altar, "祭坛"),
         ("Smuggler", MapIconKind.Smuggler, "走私者秘藏"),
         ("Sumggler", MapIconKind.Smuggler, "走私者秘藏"), // GGG typo in MinimapIcons.datc64
@@ -109,6 +135,18 @@ internal static class MapIcons
     [
         "传送点", "检查点", "区域出口", "神龛", "保险箱", "精华", "裂隙", "深渊", "仪式", "先祖秘藏", "永恒军团", "凋落",
         "庄园", "惊悸迷雾", "最后通牒", "夺宝奇兵", "不朽辛迪加", "穿越", "地心探索", "祭坛", "走私者秘藏", "试炼", "开关", "任务",
+        "矿藏",
+    ];
+    // OreType* is the five Settlers map-ore outcrops, not Delve. Keep their exact ids out of the Delve bucket;
+    // this also stops unrelated future "OreType..." icons being painted as Delve objectives.
+    private static readonly (string Id, MapIconKind Kind, string Label)[] ExactRules =
+    [
+        ("OreTypeVerisium", MapIconKind.MapOre, "矿藏"),
+        ("OreTypePetrifiedWood", MapIconKind.MapOre, "矿藏"),
+        ("OreTypeDemonCopper", MapIconKind.MapOre, "矿藏"),
+        ("OreTypeCrimsonIron", MapIconKind.MapOre, "矿藏"),
+        ("OreTypeBismuth", MapIconKind.MapOre, "矿藏"),
+        ("HarvestOshabiBoss", MapIconKind.Harvest, "古灵庄园"),
     ];
 
     /// <summary>Bit per kind from the chosen names; not set means every kind.</summary>
@@ -139,6 +177,22 @@ internal static class MapIcons
         return includeHidden && !revealed.Contains(icon.EntityId);
     }
 
+    /// <summary>
+    /// Some completed events keep the game's minimap icon visible (IsHidden stays false). A claimed map shrine
+    /// keeps life 1 but is no longer targetable; an idle shrine is targetable. Delve veins and Settlers map ores
+    /// use the same interaction-target rule; a defeated Syndicate member is no longer alive.
+    /// </summary>
+    public static bool IsCompletedEntityIcon(MapIconKind kind, bool hasEntity, bool isAlive, bool isTargetable)
+    {
+        if (!hasEntity) return false;
+        return kind switch
+        {
+            MapIconKind.Shrine or MapIconKind.Delve or MapIconKind.MapOre => !isTargetable,
+            MapIconKind.Syndicate => !isAlive,
+            _ => false,
+        };
+    }
+
     public static bool TryClassify(string iconId, out MapIconKind kind, out string label)
     {
         // "Some monster is here" markers are shared by many mechanics (BlightMonster is also baked into every
@@ -149,6 +203,15 @@ internal static class MapIcons
             kind = default;
             label = string.Empty;
             return false;
+        }
+        foreach (var (id, exactKind, exactLabel) in ExactRules)
+        {
+            if (iconId.Equals(id, StringComparison.OrdinalIgnoreCase))
+            {
+                kind = exactKind;
+                label = exactLabel;
+                return true;
+            }
         }
         foreach (var (key, k, l) in Rules)
         {
@@ -169,6 +232,7 @@ internal static class MapIcons
     {
         foreach (MapIcon o in list)
         {
+            if (icon.EntityId != 0 && o.EntityId == icon.EntityId) return;
             if (o.Kind == icon.Kind && MathF.Abs(o.Gx - icon.Gx) <= 3f && MathF.Abs(o.Gy - icon.Gy) <= 3f) return;
         }
         list.Add(icon);

@@ -35,6 +35,37 @@ internal sealed class NodesOnScreen(GameController game)
         }
     }
 
+    /// <summary>
+    /// Bounded variant for unknown-panel probing. The loot-label layer under HUD has 50-60 direct children but a
+    /// huge descendant tree; the old unbounded MostChildren took ~0.5 s on the game thread when Z showed labels.
+    /// Returns null if the visit budget runs out. Atlas candidates need only a few dozen visits.
+    /// </summary>
+    public static IReadOnlyList<IUiControl>? MostChildrenWithin(IUiControl panel, int nodesOwnParts, int maxVisits)
+    {
+        const int DeepestLevel = 5;
+        IReadOnlyList<IUiControl>? most = null;
+        int visited = 0;
+        return Search(panel, 0) ? most : null;
+
+        bool Search(IUiControl control, int level)
+        {
+            if (++visited > maxVisits) return false;
+            try
+            {
+                IReadOnlyList<IUiControl> children = control.GetChildren();
+                if (most is null || children.Count > most.Count) most = children;
+                if (level < DeepestLevel && children.Count < nodesOwnParts)
+                    foreach (IUiControl child in children)
+                        if (!Search(child, level + 1)) return false;
+                return true;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+    }
+
     /// <summary>Lays the nodes over the controls beside the game; the answer is there some frames later.</summary>
     public void Find(IUiControl panel, IReadOnlyList<IUiControl> parts, IReadOnlyList<Vector2> nodes, Func<IReadOnlyList<Vector2>, IReadOnlyList<Vector2>, List<(int Node, int Control)>?> align)
     {

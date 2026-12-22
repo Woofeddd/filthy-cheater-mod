@@ -95,7 +95,7 @@ internal sealed class MapHackSettings : ISettings
         DisplayNames =
         [
             "传送点", "检查点", "区域出口", "神龛", "保险箱", "精华", "裂隙", "深渊", "仪式", "先祖秘藏", "永恒军团", "凋落",
-            "古灵庄园", "惊悸迷雾", "最后通牒", "夺宝奇兵", "不朽辛迪加", "穿越", "地心探索", "祭坛", "走私者秘藏", "试炼", "开关", "任务",
+            "古灵庄园", "惊悸迷雾", "最后通牒", "夺宝奇兵", "不朽辛迪加", "穿越", "地心探索", "祭坛", "走私者秘藏", "试炼", "开关", "任务", "矿藏",
         ],
     };
 
@@ -360,9 +360,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private bool _nativeUiAtlas;
         private long _lastAtlasProbeMs;
         private long _lastNativeUiQuickProbeMs;
-        private NodesOnScreen? _atlasScreen;
-        private readonly Dictionary<(nint Handle, int Parts), int> _atlasTried = [];
-        private long _nextAtlasLookMs;
+        private AtlasScreenDetector _atlasDetector = null!;
         private float _nativeUiOverlayWidth;
         private float _nativeUiOverlayHeight;
         private long _lastNativeUiProbeMs;
@@ -396,7 +394,8 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private MapIcon[] _icons = [];
         // Icons first seen non-hidden are "revealed". If the game marks one hidden again (event complete, box
         // opened), "show hidden icons" must not resurrect it as a stale label.
-        private readonly HashSet<uint> _revealedIconIds = [];
+        private readonly IconRevealMemory _revealedIconMemory = new();
+        private HashSet<uint> _revealedIconIds = [];
         private long _lastIconRefreshMs;
         private readonly Dictionary<uint, string?> _strongboxCache = [];
 
@@ -426,6 +425,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             _owner = owner;
             _context = context;
             _overlay = context.Game.Overlay;
+            _atlasDetector = new AtlasScreenDetector(_owner.GameController);
 
             ReloadSettings();
 
@@ -587,84 +587,17 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         {
             try
             {
-                NodesOnScreen shown = _atlasScreen ??= new NodesOnScreen(_owner.GameController);
-                if (shown.Current() is not null) return true;
-                if (shown.IsSearching) return false;
-                long now = Environment.TickCount64;
-                if (now < _nextAtlasLookMs) return false;
-                _nextAtlasLookMs = now + 500;
-                if (shown.IsFound)
-                {
-                    shown.Forget();
-                    _atlasTried.Clear();
-                }
                 AtlasSnapshot? atlas = _owner.GameController.Server.Atlas;
-                if (atlas?.Nodes is not { Count: >= 50 } allNodes)
+                if (atlas?.Nodes is not { Count: >= 50 })
                 {
                     _owner.GameController.Server.Want(ServerTopic.Atlas);
                     return false;
                 }
-                List<Vector2> nodes = [.. allNodes.Where(n => n.Tier > 0 || n.Unique).Select(n => new Vector2(n.X, n.Y))];
-                if (nodes.Count < 50) return false;
-                IScreensService screens = _context.Game.Screens;
-                if ((screens.GetPanelControl(GamePanel.Minimap)?.Parent ?? _context.Game.Ui.GetRootControl()) is not { } hud) return false;
-                Vector2 screen = _owner.Graphics.ScreenSize;
-                if (screen.X <= 1f || screen.Y <= 1f) return false;
-                foreach (IUiControl panel in hud.GetChildren())
-                {
-                    if (!panel.Visible || !_owner.GameController.TryGetScreenRect(panel.Rect, out Vector2 min, out Vector2 max)) continue;
-                    if (max.X - min.X < screen.X * 0.8f || max.Y - min.Y < screen.Y * 0.8f) continue;
-                    IReadOnlyList<IUiControl>? parts = FindWideChildrenWithin(panel, 80, 300);
-                    if (parts is null) continue;
-                    var key = (panel.NativeHandle, parts.Count);
-                    if (_atlasTried.GetValueOrDefault(key) >= 3) continue;
-                    _atlasTried[key] = _atlasTried.GetValueOrDefault(key) + 1;
-                    shown.Find(panel, parts, nodes, (n, c) => PassiveTree.AlignAtlas(n, c, out var pairs) is null ? null : pairs);
-                    return false;
-                }
+                return _atlasDetector.Find(atlas, _context.Game.Screens, _owner.Graphics.ScreenSize) is not null;
             }
             catch
             {
-                // Ignore transient UI tree teardown while changing areas or panels.
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// Find the child list of a full-screen panel that holds the Atlas nodes (at least <paramref name="minChildren"/>).
-        /// Bounded, unlike NodesOnScreen.MostChildren: the loot-label layer has 50–60 children but hundreds of
-        /// thousands of descendant controls; scanning it completely took ~0.5 s on the game thread.
-        /// </summary>
-        private static IReadOnlyList<IUiControl>? FindWideChildrenWithin(IUiControl panel, int minChildren, int maxVisits)
-        {
-            IReadOnlyList<IUiControl>? found = null;
-            int visited = 0;
-            return Search(panel, 0) ? found : null;
-
-            bool Search(IUiControl control, int level)
-            {
-                if (++visited > maxVisits) return false;
-                try
-                {
-                    IReadOnlyList<IUiControl> children = control.GetChildren();
-                    if (children.Count >= minChildren)
-                    {
-                        found = children;
-                        return true;
-                    }
-                    if (level < 5)
-                    {
-                        foreach (IUiControl child in children)
-                        {
-                            if (!Search(child, level + 1)) return false;
-                        }
-                    }
-                    return true;
-                }
-                catch
-                {
-                    return true;
-                }
+                return false;
             }
         }
 
@@ -810,6 +743,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private void OnAreaEntered(AreaEventArgs args)
         {
             InvalidateAreaState(keepAreaId: args.AreaId);
+            _revealedIconIds = _revealedIconMemory.ForArea(args.AreaId + "|" + args.Seed);
             SyncServerSubscription(force: true);
         }
 
@@ -871,11 +805,10 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             _redStarCache.Clear();
             _loot = [];
             _icons = [];
-            _revealedIconIds.Clear();
+            var revealArea = _context.Game.Lifecycle.CurrentArea;
+            _revealedIconIds = _revealedIconMemory.ForArea(revealArea is null ? null : revealArea.AreaId + "|" + revealArea.AreaSeed);
             _strongboxCache.Clear();
-            _atlasScreen?.Forget();
-            _atlasTried.Clear();
-            _nextAtlasLookMs = 0;
+            _atlasDetector.Forget();
             _lastIconRefreshMs = 0;
             _lastLootRefreshMs = 0;
             _lastPathPlayerGx = float.NaN;
@@ -1885,6 +1818,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 MinimapIconInfo icon = icons[i];
                 if (icon.IsHidden || string.IsNullOrEmpty(icon.IconId)) continue;
                 if (!TryClassifyMinimapIcon(icon.IconId, out MapTargetKind kind, out string fallbackLabel)) continue;
+                if (MapIcons.TryClassify(icon.IconId, out MapIconKind iconKind, out _) && IsFinishedIcon(icon, iconKind)) continue;
                 if ((targetMask & (1 << (int)kind)) == 0) continue;
 
                 float gx = icon.GridX;
@@ -2010,6 +1944,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 MinimapIconInfo icon = icons[i];
                 if (!MapIcons.ShouldDraw(icon, includeHidden, _revealedIconIds)) continue;
                 if (!MapIcons.TryClassify(icon.IconId, out MapIconKind kind, out string label)) continue;
+                if (IsFinishedIcon(icon, kind)) continue;
                 if ((mask & (1u << (int)kind)) == 0) continue;
                 float gx = icon.GridX, gy = icon.GridY;
                 float wx = icon.WorldX != 0f ? icon.WorldX : gx * MapHackPath.GridToWorld;
@@ -2019,7 +1954,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                     gx = wx / MapHackPath.GridToWorld;
                     gy = wy / MapHackPath.GridToWorld;
                 }
-                MapIcons.AddDeduped(found, new MapIcon(kind, label, gx, gy, wx, wy, SampleHeight(gx, gy, playerWz)));
+                MapIcons.AddDeduped(found, new MapIcon(kind, label, gx, gy, wx, wy, SampleHeight(gx, gy, playerWz), icon.EntityId));
             }
 
             if ((mask & (1u << (int)MapIconKind.Strongbox)) == 0)
@@ -2049,11 +1984,26 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 if (name is null) continue;
                 float wx = c.Position.X != 0f ? c.Position.X : c.GridX * MapHackPath.GridToWorld;
                 float wy = c.Position.Y != 0f ? c.Position.Y : c.GridY * MapHackPath.GridToWorld;
-                MapIcons.AddDeduped(found, new MapIcon(MapIconKind.Strongbox, name, c.GridX, c.GridY, wx, wy,
-                    c.Position.Z != 0f ? c.Position.Z : SampleHeight(c.GridX, c.GridY, playerWz)));
+                // The game gives the same chest both a generic "Strongbox" minimap icon and our named chest icon.
+                // Prefer the named label in place of the generic one (same entity id, even if their cells differ).
+                int existing = -1;
+                for (int j = 0; j < found.Count; j++)
+                {
+                    if (found[j].Kind == MapIconKind.Strongbox && found[j].EntityId == c.EntityId) { existing = j; break; }
+                }
+                if (existing >= 0) found[existing] = found[existing] with { Label = name };
+                else MapIcons.AddDeduped(found, new MapIcon(MapIconKind.Strongbox, name, c.GridX, c.GridY, wx, wy,
+                    c.Position.Z != 0f ? c.Position.Z : SampleHeight(c.GridX, c.GridY, playerWz), c.EntityId));
             }
             if (_strongboxCache.Count > 4096) _strongboxCache.Clear();
             _icons = [.. found];
+        }
+
+        private bool IsFinishedIcon(in MinimapIconInfo icon, MapIconKind kind)
+        {
+            if (kind is not (MapIconKind.Shrine or MapIconKind.Delve or MapIconKind.MapOre or MapIconKind.Syndicate)) return false;
+            WorldEntitySnapshot? entity = _context.Game.World.GetEntity(icon.EntityId);
+            return MapIcons.IsCompletedEntityIcon(kind, entity is not null, entity?.IsAlive == true, entity?.IsTargetable == true);
         }
 
         // Same kinds at (nearly) the same cells: a moving boss within 3 cells does not restart the path search.
@@ -2293,7 +2243,10 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 || iconId.Contains("Item", StringComparison.OrdinalIgnoreCase)
                 || iconId.Contains("Currency", StringComparison.OrdinalIgnoreCase)
                 || iconId.Contains("Divination", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Hideout", StringComparison.OrdinalIgnoreCase))
+                || iconId.Contains("Hideout", StringComparison.OrdinalIgnoreCase)
+                // Harvest collector/pole/tank/crafting pieces are ambient garden objects, not one map objective.
+                // HarvestPortal and HarvestOshabiBoss already matched Exit/Boss above and stay visible.
+                || iconId.StartsWith("Harvest", StringComparison.OrdinalIgnoreCase))
             {
                 kind = default;
                 label = string.Empty;
