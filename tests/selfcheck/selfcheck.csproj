@@ -1,15 +1,23 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Asserts for the client's pure logic (rule parsing, key names, icon kinds, number format): dotnet run -c Release. -->
+  <!-- Asserts, dotnet run -c Release: the client's pure logic from its sources, then the built client DLL in LECE's own host
+       with a simulated game (menu, hotkeys, settings, player plugins). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>FilthyCheater.Client</RootNamespace>
     <OutputPath>bin\</OutputPath>
+    <LeceHostDir Condition="'$(LeceHostDir)' == ''">$([System.IO.Path]::GetDirectoryName('$(LeceSdk.Replace('LocalExile.Client.Sdk', 'LocalExile.Client.Host'))'))\</LeceHostDir>
+    <Client>$(MSBuildThisFileDirectory)..\..\mods\filthy-cheater-mod\client\</Client>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Not the server assemblies of Directory.Build.props: only the client SDK. -->
+    <!-- Not the server assemblies of Directory.Build.props: only LECE. -->
     <Reference Remove="@(Reference)" />
-    <Reference Include="LocalExile.Client.Sdk" HintPath="$(LeceSdk)" />
+    <Reference Include="$(LeceHostDir)LocalExile.Client.*.dll" />
+    <Reference Include="$(LeceHostDir)OozSharp.dll" Condition="Exists('$(LeceHostDir)OozSharp.dll')" />
     <None Remove="mod.json" />
-    <Compile Include="..\..\mods\filthy-cheater-mod\client\*.cs" />
+    <Compile Include="$(Client)**\*.cs" Exclude="$(Client)obj\**" LinkBase="client" />
   </ItemGroup>
+  <Target Name="BuildMod" AfterTargets="Build">
+    <MSBuild Projects="$(Client)filthy-cheater-mod.Client.csproj" Targets="Restore" Properties="Configuration=Release;ForRestore=1" />
+    <MSBuild Projects="$(Client)filthy-cheater-mod.Client.csproj" Properties="Configuration=Release;ModOutput=$(MSBuildThisFileDirectory)bin\mod\" />
+  </Target>
 </Project>

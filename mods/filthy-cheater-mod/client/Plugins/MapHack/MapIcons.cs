@@ -85,22 +85,6 @@ internal static class MapIcons
         ("Quest", MapIconKind.Quest, "Quest"),
     ];
 
-    /// <summary>Setting names of the kinds ("shrine", "strongbox", ...), in MapIconKind order.</summary>
-    public static readonly string[] KindKeys = [.. Enum.GetNames<MapIconKind>().Select(n => n.ToLowerInvariant())];
-
-    /// <summary>Bit per kind from the chosen names; not set means every kind.</summary>
-    public static uint Mask(IReadOnlyList<string>? names)
-    {
-        if (names is null) return uint.MaxValue;
-        uint mask = 0;
-        foreach (string n in names)
-        {
-            int i = Array.IndexOf(KindKeys, n.Trim().ToLowerInvariant());
-            if (i >= 0) mask |= 1u << i;
-        }
-        return mask;
-    }
-
     public static bool TryClassify(string iconId, out MapIconKind kind, out string label)
     {
         foreach (var (key, k, l) in Rules)
