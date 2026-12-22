@@ -151,7 +151,7 @@ public sealed class PluginWrapper
         if (Error is not null) ui.TextColored(OverlayColors.Bad, $"已停止：{Error}。请将其关闭后再开启以重试。");
         if (Plugin.Description.Length > 0) ui.TextWrapped(Plugin.Description, OverlayColors.Muted);
         if (_menuBroken) return;
-        _graphics.Begin(ui);
+        _graphics.Begin(ui, panel: true);
         try
         {
             Plugin.DrawSettings();

@@ -28,7 +28,7 @@ internal sealed class Fonts(IOverlayService overlay, string directory, CoreSetti
         settings.Font.DisplayNames = shown;
     }
 
-    public void Push(IOverlayDraw ui)
+    public void Push(IOverlayDraw ui, bool panel = false)
     {
         string wanted = settings.Font;
         if (wanted != _loaded)
@@ -41,7 +41,7 @@ internal sealed class Fonts(IOverlayService overlay, string directory, CoreSetti
             else if (wanted == Default)
                 _font = LoadEmbedded();
         }
-        ui.PushFont(_font, themes.FontSize);
+        ui.PushFont(_font, panel ? themes.PanelFontSize : themes.OverlayFontSize);
     }
 
     OverlayFontHandle LoadEmbedded()

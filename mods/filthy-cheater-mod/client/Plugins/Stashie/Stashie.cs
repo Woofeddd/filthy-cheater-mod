@@ -84,6 +84,31 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
 
         """;
 
+    // Display-only captions for the original English default files. The English names stay the
+    // filter/refill identifiers (and CustomFilterOptions/CustomRefillOptions keys), so existing
+    // settings and edited files keep working unchanged.
+    static readonly Dictionary<string, string> FilterLabels = new()
+    {
+        ["Essences"] = "精华", ["Currency"] = "通货", ["Unique Maps"] = "传奇地图", ["Maps"] = "地图",
+        ["Fragments"] = "碎片", ["Divination"] = "命运卡", ["Quality Gems"] = "品质宝石", ["Gems"] = "宝石",
+        ["Uniques"] = "传奇", ["Quality Flasks"] = "品质药剂", ["Flasks"] = "药剂", ["Chisel Recipe"] = "制图钉配方",
+        ["Jewels"] = "珠宝", ["Talismans"] = "魔符", ["Sorcerer Boots"] = "术士长靴", ["Leather Belt"] = "皮革腰带",
+        ["Weapons"] = "武器", ["Gloves"] = "手套", ["Boots"] = "鞋子", ["Helmets"] = "头盔",
+        ["Body Armours"] = "胸甲", ["Belts"] = "腰带", ["Jewellery"] = "首饰",
+    };
+    static readonly Dictionary<string, string> SubmenuLabels = new()
+    {
+        ["Default Tabs"] = "默认仓库页", ["Vendor Recipes"] = "商人配方", ["Chance Items"] = "机会石物品", ["Chaos Recipe"] = "混沌石配方",
+    };
+    static readonly Dictionary<string, string> RefillLabels = new()
+    {
+        ["Portal Scrolls"] = "传送卷轴", ["Scrolls of Wisdom"] = "知识卷轴", ["Chances"] = "机会石",
+    };
+
+    internal static string FilterLabel(string name) => FilterLabels.GetValueOrDefault(name, name);
+    internal static string SubmenuLabel(string name) => SubmenuLabels.GetValueOrDefault(name, name);
+    internal static string RefillLabel(string name) => RefillLabels.GetValueOrDefault(name, name);
+
     readonly record struct Drop(HoveredItemInfo Item, int Tab);
 
     readonly TimeCache<List<(int Index, uint Id, string Name)>> _tabs;
@@ -174,26 +199,26 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
         {
             int amount = Amount(refill);
             ui.SetNextItemWidth(200f);
-            if (ui.SliderInt(refill.MenuName, ref amount, 0, refill.StackSize)) Settings.CustomRefillOptions[refill.MenuName] = amount.ToString();
+            if (ui.SliderInt($"{RefillLabel(refill.MenuName)}###{refill.MenuName}", ref amount, 0, refill.StackSize)) Settings.CustomRefillOptions[refill.MenuName] = amount.ToString();
         }
         ui.Separator();
         if (ui.Button("重新加载文件")) LoadFiles();
         if (_tabs.Value.Count == 0) ui.TextDisabled("请先打开一次仓库，之后即可在此选择仓库页。");
         foreach (var group in _filters.GroupBy(f => f.Submenu))
         {
-            if (group.Key.Length > 0) ui.TextColored(Green, group.Key);
+            if (group.Key.Length > 0) ui.TextColored(Green, SubmenuLabel(group.Key));
             foreach (StashFilter filter in group)
             {
-                if (Combo(filter.Name, Settings.CustomFilterOptions[filter.Name]) is { } tab) Settings.CustomFilterOptions[filter.Name] = tab.Length == 0 ? null : tab;
+                if (Combo(FilterLabel(filter.Name), Settings.CustomFilterOptions[filter.Name], filter.Name) is { } tab) Settings.CustomFilterOptions[filter.Name] = tab.Length == 0 ? null : tab;
             }
         }
 
         // The chosen tab's id, "" for Ignore, null: unchanged.
-        string? Combo(string label, string? id)
+        string? Combo(string label, string? id, string? key = null)
         {
             int index = _tabs.Value.FindIndex(t => t.Id.ToString() == id) + 1;
             ui.SetNextItemWidth(200f);
-            if (!ui.Combo($"{label}###{label}", ref index, names)) return null;
+            if (!ui.Combo($"{label}###{key ?? label}", ref index, names)) return null;
             return index <= 0 || index > _tabs.Value.Count ? "" : _tabs.Value[index - 1].Id.ToString();
         }
     }

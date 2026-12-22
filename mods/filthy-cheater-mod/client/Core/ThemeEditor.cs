@@ -130,12 +130,26 @@ internal sealed class ThemeEditor
     readonly CoreSettings _settings;
     readonly float[][] _vars = [.. Vars.Select(v => new[] { v.X, v.Y ?? 0f })];
     readonly float[][] _colors = [.. Colors.Select(c => c.Rgba.ToArray())];
-    float _fontSize = DefaultFontSize;
+    float _panelFontSize = DefaultFontSize;
+    float _overlayFontSize = DefaultFontSize;
     string _newName = "我的新主题";
     string? _loaded;
 
-    /// <summary>Current theme's text size in pixels; the theme editor slider changes it live.</summary>
-    public float FontSize => _fontSize;
+    /// <summary>Font size in pixels for the settings panel (window, pages, plugin settings).</summary>
+    public float PanelFontSize => _panelFontSize;
+
+    /// <summary>Font size in pixels for everything that is not the settings panel: overlays, labels, status lines.</summary>
+    public float OverlayFontSize => _overlayFontSize;
+
+    static float ReadFontSize(JsonElement value, float fallback)
+    {
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetSingle(out float one))
+            return Math.Clamp(one, MinFontSize, MaxFontSize);
+        if (value.ValueKind == JsonValueKind.Array && value.GetArrayLength() > 0
+            && value[0].ValueKind == JsonValueKind.Number && value[0].TryGetSingle(out float arrayValue))
+            return Math.Clamp(arrayValue, MinFontSize, MaxFontSize);
+        return fallback;
+    }
 
     public ThemeEditor(string configDirectory, CoreSettings settings)
     {
@@ -164,20 +178,20 @@ internal sealed class ThemeEditor
         _loaded = name;
         for (int i = 0; i < Vars.Length; i++) _vars[i] = [Vars[i].X, Vars[i].Y ?? 0f];
         for (int i = 0; i < Colors.Length; i++) _colors[i] = [.. Colors[i].Rgba];
-        _fontSize = DefaultFontSize;
+        _panelFontSize = DefaultFontSize;
+        _overlayFontSize = DefaultFontSize;
         try
         {
             using JsonDocument json = JsonDocument.Parse(File.ReadAllText(FileOf(name)));
             for (int i = 0; i < Vars.Length; i++) Read(Vars[i].Name, _vars[i], Vars[i].Min, Vars[i].Max);
             for (int i = 0; i < Colors.Length; i++) Read(Colors[i].Id.ToString(), _colors[i], 0f, 1f);
-            if (json.RootElement.TryGetProperty("FontSize", out JsonElement size))
-            {
-                if (size.ValueKind == JsonValueKind.Number && size.TryGetSingle(out float one))
-                    _fontSize = Math.Clamp(one, MinFontSize, MaxFontSize);
-                else if (size.ValueKind == JsonValueKind.Array && size.GetArrayLength() > 0
-                    && size[0].ValueKind == JsonValueKind.Number && size[0].TryGetSingle(out float arrayValue))
-                    _fontSize = Math.Clamp(arrayValue, MinFontSize, MaxFontSize);
-            }
+            // "FontSize" was the single slider of the previous build; it seeds both new sizes.
+            if (json.RootElement.TryGetProperty("FontSize", out JsonElement legacySize))
+                _panelFontSize = _overlayFontSize = ReadFontSize(legacySize, DefaultFontSize);
+            if (json.RootElement.TryGetProperty("PanelFontSize", out JsonElement panelSize))
+                _panelFontSize = ReadFontSize(panelSize, _panelFontSize);
+            if (json.RootElement.TryGetProperty("OverlayFontSize", out JsonElement overlaySize))
+                _overlayFontSize = ReadFontSize(overlaySize, _overlayFontSize);
 
             void Read(string key, float[] into, float min, float max)
             {
@@ -200,7 +214,8 @@ internal sealed class ThemeEditor
     {
         var json = new JsonObject();
         for (int i = 0; i < Vars.Length; i++) json[Vars[i].Name] = Numbers(Vars[i].Y is null ? _vars[i][..1] : _vars[i]);
-        json["FontSize"] = Numbers([_fontSize]);
+        json["PanelFontSize"] = Numbers([_panelFontSize]);
+        json["OverlayFontSize"] = Numbers([_overlayFontSize]);
         for (int i = 0; i < Colors.Length; i++) json[Colors[i].Id.ToString()] = Numbers(_colors[i]);
         try
         {
@@ -261,7 +276,9 @@ internal sealed class ThemeEditor
             else ui.SliderFloat2(VarLabel(v.Name), ref _vars[i][0], ref _vars[i][1], v.Min, v.Max, format);
         }
         ui.SetNextItemWidth(300f);
-        ui.SliderFloat("字体大小", ref _fontSize, MinFontSize, MaxFontSize, "%.0f px");
+        ui.SliderFloat("设置面板字体大小", ref _panelFontSize, MinFontSize, MaxFontSize, "%.0f px");
+        ui.SetNextItemWidth(300f);
+        ui.SliderFloat("非面板字体大小", ref _overlayFontSize, MinFontSize, MaxFontSize, "%.0f px");
         ui.EndTreeNode();
         ui.Text("");
         ui.Text("颜色：");

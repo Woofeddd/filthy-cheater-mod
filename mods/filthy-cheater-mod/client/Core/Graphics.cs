@@ -48,10 +48,10 @@ public sealed class Graphics
         }
     }
 
-    internal void Begin(IOverlayDraw ui)
+    internal void Begin(IOverlayDraw ui, bool panel = false)
     {
         (_ui, _onScreen) = (ui, false);
-        _style.Fonts.Push(ui);
+        _style.Fonts.Push(ui, panel);
     }
 
     internal void End()

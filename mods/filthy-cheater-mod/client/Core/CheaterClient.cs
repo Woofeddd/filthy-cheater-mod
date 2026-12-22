@@ -168,16 +168,18 @@ public sealed class CheaterClient : IClientMod
         _performance.AllPlugins.Add(_game.PluginMilliseconds);
         _performance.Program.Add(_frameMs + _game.PluginMilliseconds - _ticks.Tick);
         _game.PluginMilliseconds = 0;
-        _fonts.Push(ui);
+        _fonts.Push(ui, panel: false);
         DebugWindow.Draw(ui);
+        ui.PopFont();
         if (_settings.Enable || _settings.ShowDebugWindow)
         {
+            _fonts.Push(ui, panel: true);
             _themes.Push(ui);
             _menu.Draw(ui);
             _performance.Draw(ui);
             _themes.Pop(ui);
+            ui.PopFont();
         }
-        ui.PopFont();
         if (!_settings.Enable) HotkeyNode.Capturing = null;
     }
 
