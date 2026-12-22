@@ -140,7 +140,7 @@
       "type": "bool",
       "default": true,
       "label": "地图图标",
-      "description": "为区域内的每个小地图图标显示彩色标记：神殿、保险箱、精华、裂隙、仪式、先祖秘藏及其他玩法机制、传送点和出口。大地图（Tab）上会显示名称。",
+      "description": "为区域内的每个小地图图标显示彩色标记：神龛、保险箱、精华、裂隙、仪式、先祖秘藏及其他玩法机制、传送点和出口。大地图（Tab）上会显示名称。",
       "category": "地图图标",
       "when": {
         "mapHack": true
@@ -202,7 +202,7 @@
         },
         {
           "value": "shrine",
-          "label": "神殿"
+          "label": "神龛"
         },
         {
           "value": "strongbox",
@@ -238,7 +238,7 @@
         },
         {
           "value": "harvest",
-          "label": "庄园"
+          "label": "古灵庄园"
         },
         {
           "value": "delirium",
@@ -258,7 +258,7 @@
         },
         {
           "value": "incursion",
-          "label": "穿越神庙"
+          "label": "穿越"
         },
         {
           "value": "delve",

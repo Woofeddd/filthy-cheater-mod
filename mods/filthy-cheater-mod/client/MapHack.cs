@@ -115,24 +115,52 @@ internal static class MapHack
     {
         private const long MobRefreshIntervalMs = 100;
         private const long TargetRefreshIntervalMs = 500;
-        private const long DoorHintRefreshIntervalMs = 500;
+        private const long DoorHintRefreshIntervalMs = 3000;
+        // A query that found no door hints in this area is re-checked only occasionally. (A 5 s "unreachable
+        // target" retry used to shorten this, but it fired again and again in maps with disconnected regions and
+        // paid the full door query every few seconds for no new hints; the plain 30 s cadence is the right one.)
+        private const long DoorHintEmptyRefreshIntervalMs = 30000;
         // Paths are recomputed when the player moved, the targets changed, or as a slow fallback; never while standing still.
         private const long PathRefreshIntervalMs = 3000;
         private const long PathMinIntervalMs = 250;
-        private const float PathRecomputeMoveCells = 4f;
+        private const float PathRecomputeMoveCells = 8f;
         private const long LargeMapProbeIntervalMs = 200;
         private const long SettingsPollIntervalMs = 1000;
         private const long ServerSnapshotStaleMs = 3500;
         private const long LootRefreshIntervalMs = 250;
-        private const long MaxMobRefreshIntervalMs = 4000;
-        private const long MaxTargetRefreshIntervalMs = 6000;
-        private const long MaxLootRefreshIntervalMs = 3000;
-        private const long MaxIconRefreshIntervalMs = 3000;
+        // Caps for an area that stays persistently slow. They are only reached by repeated slow samples
+        // (each slow sample at an already backed-off interval doubles it); the layers keep refreshing and drawing.
+        private const long MaxMobRefreshIntervalMs = 15000;
+        private const long MaxTargetRefreshIntervalMs = 30000;
+        private const long MaxLootRefreshIntervalMs = 15000;
+        private const long MaxIconRefreshIntervalMs = 15000;
         private const double SlowRefreshThresholdMs = 8.0;
         private const double SlowRefreshBackoffFactor = 32.0;
+        // After a slow call keep the longer interval for this long; recovery then shaves only 1/8 of the
+        // excess per fast call. Halving the excess on every cheap sample made the cadence alternate between
+        // the base interval and the backed-off value, which was itself a recurring CPU spike.
+        private const long AdaptiveHoldMs = 30000;
+        private const int AdaptiveRecoveryDivisor = 8;
+        // While the player is moving, keep the heavy native queries on a calmer cadence.
+        private const long MoveDetectWindowMs = 250;
+        private const long MoveReleaseMs = 500;
+        private const float MoveDetectCells = 0.75f;
+        private const long MoveMobRefreshFloorMs = 500;
+        private const long MoveTargetRefreshFloorMs = 1000;
+        private const long MoveLootRefreshFloorMs = 1500;
+        private const long MoveIconRefreshFloorMs = 1500;
+        private const long DoorChangeDebounceMs = 400;
+        // One Terrain.GetMinimapIcons() result serves both RefreshTargets and RefreshIcons for this long.
+        private const long MinimapIconSharedCacheMs = 2000;
+        // Explicit MaxResults lets the SDK allocate its native snapshot buffer at the right size on the first
+        // pass. With the default 256 it calls the native list again whenever the result is larger.
+        private const int MobQueryMaxResults = 2048;
+        private const int LootQueryMaxResults = 2048;
         private const long NativeUiProbeIntervalMs = 100;
         private const long NativeUiResumeDelayMs = 100;
-        private const long NativeUiTreeFallbackIntervalMs = 2000;
+        // A full native-UI-tree walk costs ~16 ms in a busy area.  Known panels are covered by IsPanelOpen and
+        // server UI packets; this fallback only exists for client-created windows without any event.
+        private const long NativeUiTreeFallbackIntervalMs = 30000;
         private const float MinMapOpacity = 10f;
         private const int MaxLootStars = 24;
         private const float MinLargeMapZoom = 0.4f;
@@ -202,7 +230,9 @@ internal static class MapHack
         private MapHackPath.WalkGrid? _walkGrid;
         private MapHackPath.ContourSegment[] _contours = [];
         private MapHackPath.DoorHint[] _doorHints = [];
-        private long _lastDoorHintRefreshMs;
+        private long _nextDoorHintRefreshMs;
+        private IReadOnlyList<MinimapIconInfo>? _minimapIconsCache;
+        private long _minimapIconsCacheAtMs;
         private long _nextTerrainRetryMs;
         // First-time map geometry is built on a worker thread; only the native snapshot fetch and the
         // per-segment height lookups (small time-budgeted slices) stay on the render thread.
@@ -240,6 +270,16 @@ internal static class MapHack
         private long _targetRefreshIntervalMs = TargetRefreshIntervalMs;
         private long _lootRefreshIntervalMs = LootRefreshIntervalMs;
         private long _iconRefreshIntervalMs = IconRefreshIntervalMs;
+        // Backoff hold-until ticks for the four adaptive refresh timers (see AdaptRefreshInterval).
+        private long _mobBackoffUntilMs;
+        private long _targetBackoffUntilMs;
+        private long _lootBackoffUntilMs;
+        private long _iconBackoffUntilMs;
+        private long _terrainResetDueMs;
+        private float _moveAnchorGx = float.NaN;
+        private float _moveAnchorGy = float.NaN;
+        private long _moveAnchorMs;
+        private long _movingUntilMs;
 
         // Native UI occlusion: ScreenChanged only flags a re-probe; the renderer owns the debounced state below.
         private volatile bool _nativeUiDirty = true;
@@ -379,15 +419,21 @@ internal static class MapHack
                     // Ignore a transient UI teardown while changing areas or panels.
                 }
             }
-            if (scanTree && IsLargeNativeUiOverlayOpen(out float overlayWidth, out float overlayHeight))
+            if (scanTree)
             {
-                // The Incursion temple plan and other special league panels are plain native UI controls, not a
-                // GamePanel flag. Recognise any visible floating native window large enough to cover the game.
-                _nativeUiBlockingPanel = GamePanel.None;
-                _nativeUiLargeOverlay = true;
-                _nativeUiOverlayWidth = overlayWidth;
-                _nativeUiOverlayHeight = overlayHeight;
-                return true;
+                long uiTreeTs = Stopwatch.GetTimestamp();
+                bool largeOverlay = IsLargeNativeUiOverlayOpen(out float overlayWidth, out float overlayHeight);
+                MapHackPerf.Record(MapHackPerfStage.UiTreeScan, uiTreeTs);
+                if (largeOverlay)
+                {
+                    // The Incursion temple plan and other special league panels are plain native UI controls, not a
+                    // GamePanel flag. Recognise any visible floating native window large enough to cover the game.
+                    _nativeUiBlockingPanel = GamePanel.None;
+                    _nativeUiLargeOverlay = true;
+                    _nativeUiOverlayWidth = overlayWidth;
+                    _nativeUiOverlayHeight = overlayHeight;
+                    return true;
+                }
             }
             _nativeUiBlockingPanel = GamePanel.None;
             _nativeUiLargeOverlay = false;
@@ -459,9 +505,10 @@ internal static class MapHack
                 bool uiSetChanged = _nativeUiDirty;
                 _nativeUiDirty = false;
                 _lastNativeUiProbeMs = now;
-                // Walk the UI tree when an event says the window set changed, while an unknown overlay is hiding
-                // MapHack (to notice its close), or at a slow fallback cadence for client-created windows.
-                bool scanTree = uiSetChanged || _nativeUiHidden
+                // Walk the UI tree only when an event says the window set changed, while an unknown large
+                // overlay is hiding MapHack (to notice its close), or at a slow fallback cadence for
+                // client-created windows.  A known panel uses IsPanelOpen and must not trigger the tree walk.
+                bool scanTree = uiSetChanged || _nativeUiLargeOverlay
                     || now - _lastNativeUiTreeProbeMs >= NativeUiTreeFallbackIntervalMs;
                 if (scanTree) _lastNativeUiTreeProbeMs = now;
                 if (IsNativeUiCoveringMap(scanTree))
@@ -507,7 +554,10 @@ internal static class MapHack
             _lastTargetRefreshMs = 0;
             _lastLootRefreshMs = 0;
             _lastIconRefreshMs = 0;
-            ResetAdaptiveRefreshIntervals();
+            // Keep the adaptive intervals/holds from before the panel. Resetting them to the base cadence here
+            // made every inventory/stash close replay the slow-query storm (34 escalations in 3.5 min observed).
+            _moveAnchorMs = 0;
+            _movingUntilMs = 0;
             _lastPathLaunchMs = 0;
             _lastPathPlayerGx = float.NaN;
             _lastPathPlayerGy = float.NaN;
@@ -601,7 +651,10 @@ internal static class MapHack
             _walkGrid = null;
             _contours = [];
             _doorHints = [];
-            _lastDoorHintRefreshMs = 0;
+            _nextDoorHintRefreshMs = 0;
+            _terrainResetDueMs = 0;
+            _minimapIconsCache = null;
+            _minimapIconsCacheAtMs = 0;
             Interlocked.Increment(ref _terrainGeneration);
             try { _terrainJobCts?.Cancel(); } catch { }
             _terrainBuildResult = null;
@@ -630,7 +683,11 @@ internal static class MapHack
             _lastPathLaunchMs = 0;
             _lastTargetRefreshMs = 0;
             _lastMobRefreshMs = 0;
-            ResetAdaptiveRefreshIntervals();
+            _moveAnchorMs = 0;
+            _movingUntilMs = 0;
+            // Keep the adaptive intervals/holds across the area change. Forcing them back to the base cadence
+            // made every zone start replay the slow-query ramp; the first sample of the new area still runs
+            // immediately because _last*RefreshMs is 0.
             _nextTerrainRetryMs = 0;
             _nativeUiDirty = true;
             lock (_serverGate)
@@ -685,6 +742,7 @@ internal static class MapHack
                 {
                     _lastTargetRefreshMs = 0;
                     _targetRefreshIntervalMs = TargetRefreshIntervalMs;
+                    _targetBackoffUntilMs = 0;
                     _lastPathLaunchMs = 0;
                     _pathDirty = true;
                     if (prev.TraceTargetMask != next.TraceTargetMask) CancelInFlightPathJob();
@@ -698,14 +756,20 @@ internal static class MapHack
                 {
                     _lastIconRefreshMs = 0;
                     _iconRefreshIntervalMs = IconRefreshIntervalMs;
+                    _iconBackoffUntilMs = 0;
                 }
                 if (prev.MaxTargets != next.MaxTargets) _lastTargetRefreshMs = 0;
                 if (prev.MobMinRarity != next.MobMinRarity || prev.MobPacks != next.MobPacks || prev.MobDisplay != next.MobDisplay)
                 {
                     _lastMobRefreshMs = 0;
                     _mobRefreshIntervalMs = MobRefreshIntervalMs;
+                    _mobBackoffUntilMs = 0;
                 }
-                if (prev.RedStarLoot != next.RedStarLoot) _lootRefreshIntervalMs = LootRefreshIntervalMs;
+                if (prev.RedStarLoot != next.RedStarLoot)
+                {
+                    _lootRefreshIntervalMs = LootRefreshIntervalMs;
+                    _lootBackoffUntilMs = 0;
+                }
                 if (prev.HideOnNativeUi != next.HideOnNativeUi) _nativeUiDirty = true;
                 if (prev.MapHack != next.MapHack) ResetAdaptiveRefreshIntervals();
                 if (prev.MapHack != next.MapHack || prev.MobDisplay != next.MobDisplay || prev.MobPacks != next.MobPacks)
@@ -833,6 +897,15 @@ internal static class MapHack
                 playerWy = playerGy * MapHackPath.GridToWorld;
             }
 
+            UpdateMovement(playerGx, playerGy, now);
+            bool moving = now < _movingUntilMs;
+            if (moving) MapHackPerf.CountMovingFrame();
+            if (_terrainResetDueMs != 0 && now >= _terrainResetDueMs)
+            {
+                _terrainResetDueMs = 0;
+                ResetTerrainForDoorChange();
+            }
+
             // First-time geometry: collect the native snapshot, then let the worker build the walk grid and
             // extract contours; native height lookups are filled in small time-budgeted slices below.
             PumpTerrainWork(currentArea, playerWz);
@@ -862,6 +935,13 @@ internal static class MapHack
                 }
             }
 
+            // While the player is moving the expensive snapshot queries get a floor well above their adaptive
+            // interval (the slow native samples line up with movement, where more entities are awake).
+            long mobInterval = moving ? Math.Max(_mobRefreshIntervalMs, MoveMobRefreshFloorMs) : _mobRefreshIntervalMs;
+            long targetInterval = moving ? Math.Max(_targetRefreshIntervalMs, MoveTargetRefreshFloorMs) : _targetRefreshIntervalMs;
+            long lootInterval = moving ? Math.Max(_lootRefreshIntervalMs, MoveLootRefreshFloorMs) : _lootRefreshIntervalMs;
+            long iconInterval = moving ? Math.Max(_iconRefreshIntervalMs, MoveIconRefreshFloorMs) : _iconRefreshIntervalMs;
+
             // Unified scheduler: at most ONE heavy task runs per frame (the earliest overdue one), so the
             // independent mobs / targets / loot / A* timers cannot pile onto the same draw frame.
             int picked = 0;
@@ -872,27 +952,28 @@ internal static class MapHack
                 picked = 1;
                 bestDue = long.MinValue;
             }
-            if (needMobs && now - _lastMobRefreshMs >= _mobRefreshIntervalMs)
+            if (needMobs && now - _lastMobRefreshMs >= mobInterval)
             {
-                long due = _lastMobRefreshMs + _mobRefreshIntervalMs;
+                long due = _lastMobRefreshMs + mobInterval;
                 if (due < bestDue) { picked = 2; bestDue = due; }
             }
-            if (needTargets && now - _lastTargetRefreshMs >= _targetRefreshIntervalMs)
+            if (needTargets && now - _lastTargetRefreshMs >= targetInterval)
             {
-                long due = _lastTargetRefreshMs + _targetRefreshIntervalMs;
+                long due = _lastTargetRefreshMs + targetInterval;
                 if (due < bestDue) { picked = 3; bestDue = due; }
             }
-            if (s.RedStarLoot && now - _lastLootRefreshMs >= _lootRefreshIntervalMs)
+            if (s.RedStarLoot && now - _lastLootRefreshMs >= lootInterval)
             {
-                long due = _lastLootRefreshMs + _lootRefreshIntervalMs;
+                long due = _lastLootRefreshMs + lootInterval;
                 if (due < bestDue) { picked = 4; bestDue = due; }
             }
-            if (s.MapIcons && now - _lastIconRefreshMs >= _iconRefreshIntervalMs)
+            if (s.MapIcons && now - _lastIconRefreshMs >= iconInterval)
             {
-                long due = _lastIconRefreshMs + _iconRefreshIntervalMs;
+                long due = _lastIconRefreshMs + iconInterval;
                 if (due < bestDue) { picked = 6; bestDue = due; }
             }
-            if (pathWanted && _pathDirty && Volatile.Read(ref _pathJobRunning) == 0)
+            if (pathWanted && _pathDirty && Volatile.Read(ref _pathJobRunning) == 0
+                && now - _lastPathLaunchMs >= PathMinIntervalMs)
             {
                 long due = now;
                 if (due < bestDue) { picked = 5; bestDue = due; }
@@ -912,7 +993,7 @@ internal static class MapHack
                 RefreshMobsAndPacks(currentArea, playerGx, playerGy, playerWz, s.MobMinRarity, s.MobPacks, now);
                 MapHackPerf.Record(MapHackPerfStage.Mobs, mobTs);
                 AdaptRefreshInterval(ref _mobRefreshIntervalMs, MobRefreshIntervalMs, MaxMobRefreshIntervalMs,
-                    Stopwatch.GetElapsedTime(mobTs).TotalMilliseconds);
+                    Stopwatch.GetElapsedTime(mobTs).TotalMilliseconds, ref _mobBackoffUntilMs, now, moving);
             }
             else if (picked == 3)
             {
@@ -921,7 +1002,7 @@ internal static class MapHack
                 RefreshTargets(s.TraceTargetMask, playerGx, playerGy, playerWz);
                 MapHackPerf.Record(MapHackPerfStage.Targets, targetTs);
                 AdaptRefreshInterval(ref _targetRefreshIntervalMs, TargetRefreshIntervalMs, MaxTargetRefreshIntervalMs,
-                    Stopwatch.GetElapsedTime(targetTs).TotalMilliseconds);
+                    Stopwatch.GetElapsedTime(targetTs).TotalMilliseconds, ref _targetBackoffUntilMs, now, moving);
             }
             else if (picked == 4)
             {
@@ -930,7 +1011,7 @@ internal static class MapHack
                 RefreshRedStarLoot(playerGx, playerGy, playerWz, now);
                 MapHackPerf.Record(MapHackPerfStage.Loot, lootTs);
                 AdaptRefreshInterval(ref _lootRefreshIntervalMs, LootRefreshIntervalMs, MaxLootRefreshIntervalMs,
-                    Stopwatch.GetElapsedTime(lootTs).TotalMilliseconds);
+                    Stopwatch.GetElapsedTime(lootTs).TotalMilliseconds, ref _lootBackoffUntilMs, now, moving);
             }
             else if (picked == 5)
             {
@@ -952,7 +1033,7 @@ internal static class MapHack
                 RefreshIcons(s.HiddenIcons, s.IconMask, playerWz);
                 MapHackPerf.Record(MapHackPerfStage.Icons, iconTs);
                 AdaptRefreshInterval(ref _iconRefreshIntervalMs, IconRefreshIntervalMs, MaxIconRefreshIntervalMs,
-                    Stopwatch.GetElapsedTime(iconTs).TotalMilliseconds);
+                    Stopwatch.GetElapsedTime(iconTs).TotalMilliseconds, ref _iconBackoffUntilMs, now, moving);
             }
 
             // Probe Tab Large Map open state every 200 ms.
@@ -1043,26 +1124,74 @@ internal static class MapHack
             _targetRefreshIntervalMs = TargetRefreshIntervalMs;
             _lootRefreshIntervalMs = LootRefreshIntervalMs;
             _iconRefreshIntervalMs = IconRefreshIntervalMs;
+            _mobBackoffUntilMs = 0;
+            _targetBackoffUntilMs = 0;
+            _lootBackoffUntilMs = 0;
+            _iconBackoffUntilMs = 0;
         }
 
-        // A native query that runs long enough to miss frames is retried less often. Keep the backoff while
-        // work is still expensive and halve it after a genuinely fast call, so a single cheap sample does not
-        // immediately put the overlay back into a frame-by-frame query storm.
+        // A native query that runs long enough to miss frames is retried less often.  The longer interval is
+        // held for AdaptiveHoldMs after a slow sample so a few cheap calls cannot undo the backoff; once the
+        // hold expires a fast call only shaves 1/8 of the excess.  Halving the excess on every cheap call made
+        // the cadence alternate between the base and backed-off values, which was itself a CPU saw-tooth.
         private static void AdaptRefreshInterval(
             ref long intervalMs,
             long baseIntervalMs,
             long maxIntervalMs,
-            double elapsedMs)
+            double elapsedMs,
+            ref long holdUntilMs,
+            long now,
+            bool moving)
         {
             if (elapsedMs >= SlowRefreshThresholdMs)
             {
                 long neededMs = (long)Math.Ceiling(elapsedMs * SlowRefreshBackoffFactor);
-                intervalMs = Math.Max(intervalMs, Math.Clamp(neededMs, baseIntervalMs, maxIntervalMs));
+                long raisedMs = Math.Max(intervalMs, Math.Clamp(neededMs, baseIntervalMs, maxIntervalMs));
+                if (raisedMs > intervalMs)
+                {
+                    intervalMs = raisedMs;
+                }
+                else if (intervalMs > baseIntervalMs)
+                {
+                    // Still slow at an already backed-off interval: double it up to maxIntervalMs. Persistent
+                    // cost therefore escalates to an 8-30 s cadence, but the layer keeps refreshing and drawing.
+                    intervalMs = Math.Min(maxIntervalMs, intervalMs * 2);
+                    MapHackPerf.CountAdaptiveEscalation();
+                }
+                holdUntilMs = now + AdaptiveHoldMs;
             }
-            else if (intervalMs > baseIntervalMs)
+            else if (intervalMs > baseIntervalMs && !moving && now >= holdUntilMs)
             {
-                intervalMs = Math.Max(baseIntervalMs, baseIntervalMs + (intervalMs - baseIntervalMs) / 2);
+                long excess = intervalMs - baseIntervalMs;
+                intervalMs = Math.Max(baseIntervalMs, intervalMs - Math.Max(1, excess / AdaptiveRecoveryDivisor));
             }
+            if (intervalMs <= baseIntervalMs) holdUntilMs = 0;
+        }
+
+        // Tracks whether the player is actually moving so the scheduler can apply the movement floors.  The
+        // displacement is measured over MoveDetectWindowMs; a small idle drift never crosses MoveDetectCells.
+        private void UpdateMovement(float gx, float gy, long now)
+        {
+            if (!float.IsFinite(gx) || !float.IsFinite(gy))
+            {
+                _moveAnchorMs = 0;
+                _movingUntilMs = 0;
+                return;
+            }
+            if (_moveAnchorMs == 0)
+            {
+                _moveAnchorGx = gx;
+                _moveAnchorGy = gy;
+                _moveAnchorMs = now;
+                return;
+            }
+            if (now - _moveAnchorMs < MoveDetectWindowMs) return;
+            float dx = gx - _moveAnchorGx;
+            float dy = gy - _moveAnchorGy;
+            if (dx * dx + dy * dy >= MoveDetectCells * MoveDetectCells) _movingUntilMs = now + MoveReleaseMs;
+            _moveAnchorGx = gx;
+            _moveAnchorGy = gy;
+            _moveAnchorMs = now;
         }
 
         /// <summary>
@@ -1256,37 +1385,6 @@ internal static class MapHack
                 _deployedIds.Add(deployed[i].EntityId);
             }
 
-            // Phase 1: live client entities around the player.
-            IReadOnlyList<WorldEntitySnapshot> entities = _context.Game.World.GetEntities(new WorldEntityQuery(
-                RequiredKind: WorldEntityKind.Monster | WorldEntityKind.Alive,
-                ExcludedKind: WorldEntityKind.Player | WorldEntityKind.Npc | WorldEntityKind.ClientOnly));
-
-            for (int i = 0; i < entities.Count; i++)
-            {
-                WorldEntitySnapshot e = entities[i];
-                if (e.Hp <= 0 || _deployedIds.Contains(e.EntityId)) continue;
-                if (!IsHostileMonster(e)) continue;
-
-                byte rarity = ToRarityByte(e.Rarity);
-                if (rarity < minRarity) continue;
-
-                float gx = e.GridX;
-                float gy = e.GridY;
-                float wx = e.Position.X;
-                float wy = e.Position.Y;
-                float wz = e.Position.Z;
-                if (wx == 0f && wy == 0f)
-                {
-                    wx = gx * MapHackPath.GridToWorld;
-                    wy = gy * MapHackPath.GridToWorld;
-                    wz = SampleHeight(gx, gy, playerWz);
-                }
-
-                bool isBoss = rarity >= 3 && IsBossMetadata(e.MetadataPath);
-                _mobScratch[e.EntityId] = new MapHackDraw.MobPoint(e.EntityId, gx, gy, wx, wy, wz, rarity, isBoss, FromServer: false);
-            }
-
-            // Phase 2: merge whole-area server monster snapshot (fills monsters outside client wake radius).
             MapMobsSnapshot? serverSnap = null;
             long serverAt = 0;
             lock (_serverGate)
@@ -1294,10 +1392,54 @@ internal static class MapHack
                 serverSnap = _serverSnapshot;
                 serverAt = _serverSnapshotAtMs;
             }
-
-            if (serverSnap is not null
+            bool useServerSnapshot = serverSnap is not null
                 && now - serverAt <= ServerSnapshotStaleMs
                 && string.Equals(serverSnap.AreaId, areaId, StringComparison.Ordinal)
+                && serverSnap.Mobs is { Count: > 0 };
+
+            // Phase 1: live client entities around the player (fallback when the server snapshot is not usable).
+            // The fresh snapshot already carries every alive hostile monster (including dormant ones), so the
+            // expensive client World.GetEntities pass is skipped in favour of that snapshot. All mobs/packs
+            // rendering below is unchanged.
+            if (!useServerSnapshot)
+            {
+                IReadOnlyList<WorldEntitySnapshot> entities = _context.Game.World.GetEntities(new WorldEntityQuery(
+                    RequiredKind: WorldEntityKind.Monster | WorldEntityKind.Alive,
+                    ExcludedKind: WorldEntityKind.Player | WorldEntityKind.Npc | WorldEntityKind.ClientOnly,
+                    MaxResults: MobQueryMaxResults));
+
+                for (int i = 0; i < entities.Count; i++)
+                {
+                    WorldEntitySnapshot e = entities[i];
+                    if (e.Hp <= 0 || _deployedIds.Contains(e.EntityId)) continue;
+                    if (!IsHostileMonster(e)) continue;
+
+                    byte rarity = ToRarityByte(e.Rarity);
+                    if (rarity < minRarity) continue;
+
+                    float gx = e.GridX;
+                    float gy = e.GridY;
+                    float wx = e.Position.X;
+                    float wy = e.Position.Y;
+                    float wz = e.Position.Z;
+                    if (wx == 0f && wy == 0f)
+                    {
+                        wx = gx * MapHackPath.GridToWorld;
+                        wy = gy * MapHackPath.GridToWorld;
+                        wz = SampleHeight(gx, gy, playerWz);
+                    }
+
+                    bool isBoss = rarity >= 3 && IsBossMetadata(e.MetadataPath);
+                    _mobScratch[e.EntityId] = new MapHackDraw.MobPoint(e.EntityId, gx, gy, wx, wy, wz, rarity, isBoss, FromServer: false);
+                }
+            }
+            else
+            {
+                MapHackPerf.CountMobSnapshotOnly();
+            }
+
+            // Phase 2: merge the whole-area server monster snapshot (also the mob source when it is fresh).
+            if (useServerSnapshot && serverSnap is not null
                 && serverSnap.Mobs is { Count: > 0 } serverMobs)
             {
                 for (int i = 0; i < serverMobs.Count; i++)
@@ -1392,17 +1534,42 @@ internal static class MapHack
                 || path.Contains("blockage", StringComparison.OrdinalIgnoreCase);
         }
 
+        // One Terrain.GetMinimapIcons() snapshot serves both the target list and the map-icon layer. The SDK call
+        // walks the live icon list and may resize its native buffer more than once; sharing the result keeps that
+        // cost from being paid twice for the same markers. The visible layers and their drawing are unchanged.
+        private IReadOnlyList<MinimapIconInfo> GetMinimapIconsCached()
+        {
+            long now = Environment.TickCount64;
+            if (_minimapIconsCache is { } cached && now - _minimapIconsCacheAtMs < MinimapIconSharedCacheMs)
+            {
+                MapHackPerf.CountMinimapIconCacheHit();
+                return cached;
+            }
+            long ts = Stopwatch.GetTimestamp();
+            IReadOnlyList<MinimapIconInfo> icons = _context.Game.Terrain.GetMinimapIcons();
+            MapHackPerf.Record(MapHackPerfStage.MinimapIcons, ts);
+            _minimapIconsCache = icons;
+            _minimapIconsCacheAtMs = now;
+            return icons;
+        }
+
         private void RefreshDoorHints(bool force, bool rebuildGridOnChange)
         {
             long now = Environment.TickCount64;
-            if (!force && now - _lastDoorHintRefreshMs < DoorHintRefreshIntervalMs) return;
-            _lastDoorHintRefreshMs = now;
+            if (!force && now < _nextDoorHintRefreshMs) return;
+            // Provisional retry in case the queries fail before a result is classified.
+            _nextDoorHintRefreshMs = now + DoorHintRefreshIntervalMs;
+            long doorTs = Stopwatch.GetTimestamp();
 
             var found = new List<MapHackPath.DoorHint>(32);
             var seen = new HashSet<uint>();
             bool closedQueryOk = CollectDoorEntities(WorldEntityKind.Targetable, found, seen);
             bool openQueryOk = CollectDoorEntities(WorldEntityKind.Opened, found, seen);
-            if (!closedQueryOk || !openQueryOk) return;
+            if (!closedQueryOk || !openQueryOk)
+            {
+                MapHackPerf.Record(MapHackPerfStage.DoorHints, doorTs);
+                return;
+            }
             found.Sort(static (a, b) =>
             {
                 int cmp = a.Gx.CompareTo(b.Gx);
@@ -1410,6 +1577,8 @@ internal static class MapHack
                 cmp = a.Gy.CompareTo(b.Gy);
                 return cmp != 0 ? cmp : a.Open.CompareTo(b.Open);
             });
+
+            _nextDoorHintRefreshMs = now + (found.Count == 0 ? DoorHintEmptyRefreshIntervalMs : DoorHintRefreshIntervalMs);
 
             MapHackPath.DoorHint[] previous = _doorHints;
             bool same = previous.Length == found.Count;
@@ -1419,15 +1588,23 @@ internal static class MapHack
                     && previous[i].Gy == found[i].Gy
                     && previous[i].Open == found[i].Open;
             }
-            if (same) return;
+            if (same)
+            {
+                MapHackPerf.Record(MapHackPerfStage.DoorHints, doorTs);
+                return;
+            }
 
             _doorHints = [.. found];
+            MapHackPerf.CountDoorHintChange();
             if (rebuildGridOnChange
                 && (_walkGrid is not null || _heightFillContours is not null
                     || _terrainBuildResult is not null || Volatile.Read(ref _terrainJobRunning) != 0))
             {
-                ResetTerrainForDoorChange();
+                // Debounce a burst of door changes into one rebuild instead of rebuilding the whole grid for
+                // every toggle while walking past doors.
+                _terrainResetDueMs = Environment.TickCount64 + DoorChangeDebounceMs;
             }
+            MapHackPerf.Record(MapHackPerfStage.DoorHints, doorTs);
         }
 
         private bool CollectDoorEntities(
@@ -1467,6 +1644,7 @@ internal static class MapHack
 
         private void ResetTerrainForDoorChange()
         {
+            MapHackPerf.CountTerrainReset();
             _walkGrid = null;
             _contours = [];
             Interlocked.Increment(ref _terrainGeneration);
@@ -1475,14 +1653,14 @@ internal static class MapHack
             _heightFillGrid = null;
             _heightFillContours = null;
             _heightFillCursor = 0;
-            _heightCache.Clear();
+            // The height field does not depend on doors, so the cached heights stay valid for the rebuilt grid.
+            // Do not reset the adaptive target interval here either: a door change must not undo the backoff.
             _targets = [];
             _tracePaths = [];
             Interlocked.Increment(ref _pathGeneration);
             try { _pathJobCts?.Cancel(); } catch { }
             _pathDirty = true;
             _lastTargetRefreshMs = 0;
-            _targetRefreshIntervalMs = TargetRefreshIntervalMs;
             _lastPathLaunchMs = 0;
             _lastPathPlayerGx = float.NaN;
             _lastPathPlayerGy = float.NaN;
@@ -1497,7 +1675,7 @@ internal static class MapHack
             var found = new List<MapTarget>(24);
 
             // 1. Minimap icons (covers waypoints, checkpoints, exits, objectives, bosses across the area).
-            IReadOnlyList<MinimapIconInfo> icons = _context.Game.Terrain.GetMinimapIcons();
+            IReadOnlyList<MinimapIconInfo> icons = GetMinimapIconsCached();
             for (int i = 0; i < icons.Count; i++)
             {
                 MinimapIconInfo icon = icons[i];
@@ -1577,11 +1755,19 @@ internal static class MapHack
                 byte tier;
                 if (grid is null || !havePlayerRegion)
                     tier = grid is null ? (byte)0 : (byte)2;
-                else if (grid.TryGetRegionAt(target.Gx, target.Gy, 10, out int targetRegion, out _, out _)
-                    && grid.TryFindGateRoute(playerRegion, targetRegion, playerGx, playerGy, target.Gx, target.Gy, out _))
-                    tier = 0;
                 else
-                    tier = 2;
+                {
+                    bool targetRegionFound = grid.TryGetRegionAt(target.Gx, target.Gy, 10, out int targetRegion, out _, out _);
+                    if (targetRegionFound
+                        && grid.TryFindGateRoute(playerRegion, targetRegion, playerGx, playerGy, target.Gx, target.Gy, out _))
+                    {
+                        tier = 0;
+                    }
+                    else
+                    {
+                        tier = 2;
+                    }
+                }
                 ranked.Add((target, tier));
             }
             ranked.Sort((a, b) =>
@@ -1614,7 +1800,7 @@ internal static class MapHack
         private void RefreshIcons(bool includeHidden, uint mask, float playerWz)
         {
             var found = new List<MapIcon>(64);
-            IReadOnlyList<MinimapIconInfo> icons = _context.Game.Terrain.GetMinimapIcons();
+            IReadOnlyList<MinimapIconInfo> icons = GetMinimapIconsCached();
             for (int i = 0; i < icons.Count; i++)
             {
                 MinimapIconInfo icon = icons[i];
@@ -1686,7 +1872,12 @@ internal static class MapHack
             }
 
             IItemFilterService filter = _context.Game.ItemFilter;
-            IReadOnlyList<WorldEntitySnapshot> items = filter.GetVisibleGroundItems();
+            // The same set as filter.GetVisibleGroundItems(), but with an explicit MaxResults: the SDK otherwise
+            // starts with a 256-entry native buffer and repeats the whole native call when more items are visible.
+            IReadOnlyList<WorldEntitySnapshot> items = _context.Game.World.GetEntities(new WorldEntityQuery(
+                RequiredKind: WorldEntityKind.WorldItem,
+                FilterVisibleOnly: true,
+                MaxResults: LootQueryMaxResults));
             if (items.Count == 0)
             {
                 _loot = [];
@@ -1943,7 +2134,7 @@ internal static class MapHack
 
         private static string FormatIconLabel(string iconId, string fallback)
         {
-            if (iconId.Contains("Shrine", StringComparison.OrdinalIgnoreCase)) return "神殿";
+            if (iconId.Contains("Shrine", StringComparison.OrdinalIgnoreCase)) return "神龛";
             if (iconId.Contains("Breach", StringComparison.OrdinalIgnoreCase)) return "裂隙";
             if (iconId.Contains("Abyss", StringComparison.OrdinalIgnoreCase)) return "深渊";
             if (iconId.Contains("Ritual", StringComparison.OrdinalIgnoreCase)) return "仪式";
@@ -2147,7 +2338,7 @@ internal static class MapHack
             ui.SeparatorText("地图图标");
 
             bool mapIcons = s.MapIcons;
-            if (ui.Checkbox("地图图标（神殿、保险箱、精华、玩法机制）", ref mapIcons))
+            if (ui.Checkbox("地图图标（神龛、保险箱、精华、玩法机制）", ref mapIcons))
             {
                 _context.Settings.SetRawValue("mapIcons", mapIcons);
                 ReloadSettings();

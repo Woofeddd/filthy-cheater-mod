@@ -75,7 +75,7 @@ internal static class MapIcons
         ("AreaTransition", MapIconKind.Exit, "区域出口"),
         ("EntrancePortal", MapIconKind.Exit, "区域出口"),
         ("Stairs", MapIconKind.Exit, "楼梯"),
-        ("Shrine", MapIconKind.Shrine, "神殿"),
+        ("Shrine", MapIconKind.Shrine, "神龛"),
         ("Strongbox", MapIconKind.Strongbox, "保险箱"),
         ("Essence", MapIconKind.Essence, "精华"),
         ("Breach", MapIconKind.Breach, "裂隙"),
@@ -84,12 +84,12 @@ internal static class MapIcons
         ("Expedition", MapIconKind.Expedition, "先祖秘藏"),
         ("Legion", MapIconKind.Legion, "永恒军团"),
         ("Blight", MapIconKind.Blight, "凋落"),
-        ("Harvest", MapIconKind.Harvest, "庄园"),
+        ("Harvest", MapIconKind.Harvest, "古灵庄园"),
         ("Delirium", MapIconKind.Delirium, "惊悸迷雾"),
         ("Ultimatum", MapIconKind.Ultimatum, "最后通牒"),
         ("Heist", MapIconKind.Heist, "夺宝奇兵"),
         ("Betrayal", MapIconKind.Syndicate, "不朽辛迪加"),
-        ("Incursion", MapIconKind.Incursion, "穿越神庙"),
+        ("Incursion", MapIconKind.Incursion, "穿越"),
         ("OreType", MapIconKind.Delve, "地心探索"),
         ("Delve", MapIconKind.Delve, "地心探索"),
         ("Altar", MapIconKind.Altar, "祭坛"),
@@ -107,8 +107,8 @@ internal static class MapIcons
     /// <summary>Localized captions shown for each kind, in MapIconKind order; KindKeys stay the persisted setting values.</summary>
     public static readonly string[] KindLabels =
     [
-        "传送点", "检查点", "区域出口", "神殿", "保险箱", "精华", "裂隙", "深渊", "仪式", "先祖秘藏", "永恒军团", "凋落",
-        "庄园", "惊悸迷雾", "最后通牒", "夺宝奇兵", "不朽辛迪加", "穿越神庙", "地心探索", "祭坛", "走私者秘藏", "试炼", "开关", "任务",
+        "传送点", "检查点", "区域出口", "神龛", "保险箱", "精华", "裂隙", "深渊", "仪式", "先祖秘藏", "永恒军团", "凋落",
+        "庄园", "惊悸迷雾", "最后通牒", "夺宝奇兵", "不朽辛迪加", "穿越", "地心探索", "祭坛", "走私者秘藏", "试炼", "开关", "任务",
     ];
 
     /// <summary>Bit per kind from the chosen names; not set means every kind.</summary>

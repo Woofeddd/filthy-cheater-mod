@@ -17,6 +17,9 @@ internal enum MapHackPerfStage
     PathTask,
     Draw,
     SnapshotIngest,
+    DoorHints,
+    UiTreeScan,
+    MinimapIcons,
     Count,
 }
 
@@ -79,6 +82,12 @@ internal static class MapHackPerf
     private static long _mobReuseHits;
     private static long _heightCacheHits;
     private static long _pathJobsCancelled;
+    private static long _doorHintChanges;
+    private static long _terrainResets;
+    private static long _movingFrames;
+    private static long _mobSnapshotOnlyHits;
+    private static long _minimapIconCacheHits;
+    private static long _adaptiveEscalations;
 
     private static StageData[] CreateStageStats()
     {
@@ -153,6 +162,18 @@ internal static class MapHackPerf
 
     public static void CountPathJobCancelled() => Interlocked.Increment(ref _pathJobsCancelled);
 
+    public static void CountDoorHintChange() => Interlocked.Increment(ref _doorHintChanges);
+
+    public static void CountTerrainReset() => Interlocked.Increment(ref _terrainResets);
+
+    public static void CountMovingFrame() => Interlocked.Increment(ref _movingFrames);
+
+    public static void CountMobSnapshotOnly() => Interlocked.Increment(ref _mobSnapshotOnlyHits);
+
+    public static void CountMinimapIconCacheHit() => Interlocked.Increment(ref _minimapIconCacheHits);
+
+    public static void CountAdaptiveEscalation() => Interlocked.Increment(ref _adaptiveEscalations);
+
     public static void Reset()
     {
         lock (Gate)
@@ -169,6 +190,12 @@ internal static class MapHackPerf
             _mobReuseHits = 0;
             _heightCacheHits = 0;
             _pathJobsCancelled = 0;
+            _doorHintChanges = 0;
+            _terrainResets = 0;
+            _movingFrames = 0;
+            _mobSnapshotOnlyHits = 0;
+            _minimapIconCacheHits = 0;
+            _adaptiveEscalations = 0;
             for (int i = 0; i < StageStats.Length; i++) StageStats[i].Reset();
         }
         Interlocked.Exchange(ref _frameLines, 0);
@@ -251,6 +278,12 @@ internal static class MapHackPerf
             w.WriteNumber("mobReuseHits", _mobReuseHits);
             w.WriteNumber("heightCacheHits", _heightCacheHits);
             w.WriteNumber("pathJobsCancelled", _pathJobsCancelled);
+            w.WriteNumber("doorHintChanges", _doorHintChanges);
+            w.WriteNumber("terrainResets", _terrainResets);
+            w.WriteNumber("movingFrames", _movingFrames);
+            w.WriteNumber("mobSnapshotOnlyHits", _mobSnapshotOnlyHits);
+            w.WriteNumber("minimapIconCacheHits", _minimapIconCacheHits);
+            w.WriteNumber("adaptiveEscalations", _adaptiveEscalations);
 
             w.WritePropertyName("stages");
             w.WriteStartObject();
