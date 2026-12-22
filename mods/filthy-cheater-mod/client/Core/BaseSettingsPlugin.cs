@@ -12,6 +12,12 @@ public interface IPlugin
     /// <summary>Lower ones tick and draw first.</summary>
     int Order { get; }
 
+    /// <summary>
+    /// Whether an enabled instance needs the shared entity list and its EntityAdded/EntityRemoved events refreshed.
+    /// Plugins that only use their own World queries should override this to false; unknown plugins keep the old default.
+    /// </summary>
+    bool WantsEntitySnapshots => true;
+
     ISettings _Settings { get; }
 
     /// <summary>The plugin's own folder (built-in plugins: the framework's data folder).</summary>
@@ -63,6 +69,7 @@ public abstract class BaseSettingsPlugin<TSettings> : IPlugin where TSettings : 
     public string Name { get; protected set; }
     public string Description { get; protected set; } = string.Empty;
     public int Order { get; protected set; }
+    public virtual bool WantsEntitySnapshots => true;
     public string DirectoryFullName { get; set; } = string.Empty;
     public GameController GameController { get; private set; } = null!;
     public Graphics Graphics { get; private set; } = null!;

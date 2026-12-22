@@ -26,6 +26,8 @@ internal sealed class MiscInformationSettings : ISettings
 /// <summary>Area, time in it, fps, ping and experience per hour with the level and party penalty.</summary>
 internal sealed class MiscInformation : BaseSettingsPlugin<MiscInformationSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     // Areas above level 70 count as less for experience.
     static readonly double[] EffectiveFrom71 = [70.94, 71.82, 72.64, 73.4, 74.1, 74.74, 75.32, 75.84, 76.3, 76.7, 77.04, 77.32, 77.54, 77.7, 77.85, 77.99];
     TimeCache<string[]>? _lines;

@@ -31,6 +31,8 @@ internal sealed class AdvancedUberLabLayoutSettings : ISettings
 /// which shows the official servers' Labyrinth; this one draws the layout of the server you play on.</summary>
 internal sealed class AdvancedUberLabLayout : BaseSettingsPlugin<AdvancedUberLabLayoutSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     const float Width = 841f, Height = 270f, Margin = 45f, Top = 40f;
     static readonly (string Secret, string Text)[] Names =
     [

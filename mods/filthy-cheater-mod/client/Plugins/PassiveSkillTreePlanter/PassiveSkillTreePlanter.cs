@@ -30,6 +30,8 @@ internal sealed class PassiveSkillTreePlanterSettings : ISettings
 /// <summary>Shows a planned build on the passive tree: what is missing, what does not belong to it.</summary>
 internal sealed class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillTreePlanterSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     const int LongestInput = 16384; // LECE takes no more
     const string GraphFile = "metadata/passiveskillgraph.psg", Folder = "Builds";
     static readonly string[] Pages = ["选择构筑", "编辑构筑", "添加构筑", "颜色", "滑块"];

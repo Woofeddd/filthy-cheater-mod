@@ -43,6 +43,11 @@ internal sealed class IconsBuilderSettings : ISettings
 /// <summary>Decides which entity gets which icon. MinimapIcons draws them.</summary>
 internal sealed class IconsBuilder : BaseSettingsPlugin<IconsBuilderSettings>
 {
+    // Its BaseIcon components are drawn only by MinimapIcons. With that consumer off, refreshing the shared
+    // entity list for IconsBuilder alone is pure CPU overhead.
+    public override bool WantsEntitySnapshots =>
+        Plugins.Any(p => p.InternalName == "MinimapIcons" && p.IsEnable && p.Error is null);
+
     const uint MonsterMinimapIcon = 2494, FrozenInTime = 9469, MonsterHideMinimapIcon = 10006; // Stats table: row + 1
     const string Legion = "Metadata/Monsters/LegionLeague/", ModFile = "mod_alerts.txt";
     static readonly uint Red = Rgb(255, 60, 50), Blue = Rgb(70, 110, 255), Yellow = Rgb(255, 230, 40), DarkOrange = Rgb(255, 140, 0),

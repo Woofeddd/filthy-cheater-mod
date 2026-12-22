@@ -116,10 +116,25 @@ public sealed class CheaterClient : IClientMod
             if (_settings.DebugLog) DebugWindow.LogMsg($"区域 {area.AreaName}（{area.AreaId}），等级 {area.AreaLevel}");
             foreach (PluginWrapper plugin in _plugins.Plugins) plugin.Call("AreaChange", () => plugin.Plugin.AreaChange(area));
         }
-        if (now >= _nextEntities && _plugins.Plugins.Any(p => p.IsEnable))
+        if (now >= _nextEntities)
         {
-            _nextEntities = now + 1000 / _settings.EntitiesUpdate;
-            _entities.TickAction(_game.EntityListWrapper.Update);
+            // The shared snapshot is expensive (a full native read + dictionary copy). Update it only for an
+            // enabled plugin that actually consumes it; e.g. MapHack has its own adaptive World queries and must
+            // not keep the 60 Hz all-entity read alive by itself.
+            bool wanted = false;
+            foreach (PluginWrapper plugin in _plugins.Plugins)
+            {
+                if (plugin.IsEnable && plugin.Error is null && plugin.Plugin.WantsEntitySnapshots)
+                {
+                    wanted = true;
+                    break;
+                }
+            }
+            if (wanted)
+            {
+                _nextEntities = now + 1000 / _settings.EntitiesUpdate;
+                _entities.TickAction(_game.EntityListWrapper.Update);
+            }
         }
         _coroutines.TickAction(_game.MainRunner.Update);
         _ticks.TickAction(() => { foreach (PluginWrapper plugin in _plugins.Plugins) plugin.Tick(); });

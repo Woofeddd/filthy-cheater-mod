@@ -21,6 +21,8 @@ internal sealed class SkillDpsSettings : ISettings
 /// <summary>The character panel's damage of each skill, over its place on the skill bar.</summary>
 internal sealed class SkillDps : BaseSettingsPlugin<SkillDpsSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     const float BoxHeight = 15f;
     (string Text, Vector2 Min, Vector2 Max)[] _boxes = [];
     long _next;

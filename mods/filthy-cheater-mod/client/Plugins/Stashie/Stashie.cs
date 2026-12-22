@@ -40,6 +40,8 @@ internal sealed class StashieSettings : ISettings
 /// <summary>Sorts the inventory into the stash by the player's filters, and refills currency stacks from it.</summary>
 internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     const uint MainInventory = 1;
     const int Columns = 12, Rows = 5, DefaultAmount = 15;
     const long LimitMs = 15000;

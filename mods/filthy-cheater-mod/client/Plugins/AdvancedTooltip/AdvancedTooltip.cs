@@ -77,6 +77,8 @@ internal sealed class WeaponDpsSettings : ISettings
 /// <summary>Around the tooltip of the item under the mouse: item level, tier and range of every mod, a weapon's DPS.</summary>
 internal sealed class AdvancedTooltip : BaseSettingsPlugin<AdvancedTooltipSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     static readonly uint Gainsboro = Rgb(220, 220, 220);
     readonly List<(ItemModInfo Mod, ModRecord? Record, int Tier, int Total)> _mods = [];
     ItemDetails? _item;

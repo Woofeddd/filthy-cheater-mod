@@ -12,6 +12,8 @@ internal sealed class XPBarSettings : ISettings
 /// <summary>Level and percent to the next one, on the game's experience bar.</summary>
 internal sealed class XPBar : BaseSettingsPlugin<XPBarSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     public XPBar()
     {
         Name = "经验条";

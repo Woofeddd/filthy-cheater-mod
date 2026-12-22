@@ -72,6 +72,8 @@ internal sealed class MapsExchangeSettings : ISettings
 /// <summary>Marks maps in the inventory and stash: three of a kind to exchange, not yet completed, experience penalty. Draws on the Atlas.</summary>
 internal sealed class MapsExchange : BaseSettingsPlugin<MapsExchangeSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     const uint MainInventory = 1;
     static readonly uint Red = OverlayColors.Rgba(255, 0, 0), Yellow = OverlayColors.Rgba(255, 255, 0), Black = OverlayColors.Rgba(0, 0, 0), White = OverlayColors.Rgba(255, 255, 255);
 

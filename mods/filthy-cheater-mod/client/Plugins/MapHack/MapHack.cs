@@ -105,6 +105,9 @@ internal sealed class MapHackSettings : ISettings
 /// <summary>MapHack 插件（0.3.0 插件框架，含本地汉化与个性化扩展）。</summary>
 internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
 {
+    // MapHack queries the world itself on adaptive intervals; only its hostile cache helper is shared.
+    public override bool WantsEntitySnapshots => false;
+
     private Controller? _controller;
 
     public MapHack()
