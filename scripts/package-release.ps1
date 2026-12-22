@@ -1,8 +1,7 @@
 # Builds the Waypoint release asset filthy-cheater-mod-<version>.zip (+ .sha256) for the GitHub release tagged
 # filthy-cheater-mod-v<version>. Zip layout as Waypoint installs it (mod.json nativeClient): server DLL and mod.json at the
 # root, the LECE client DLL at the root too (Waypoint puts it into Client\Mods\filthy-cheater-mod\; a client\ folder would
-# be the default payloadDir, where a DLL fails validation), client-settings.json beside the server DLL (the mod copies it
-# into the client folder at load, Waypoint writes no client settings.json).
+# be the default payloadDir, where a DLL fails validation). Settings and player plugins live in Client\Mods\.data.
 #   -LocalExileRoot <folder>   the LocalExile folder to compile against (its app\GameServer.*.dll and game.dll)
 #   -Out <folder>              where the zip goes (default: <repo>\release)
 param(
@@ -30,7 +29,7 @@ if (-not (Test-Path $client)) { throw "no client DLL: build with the LECE SDK (-
 $zip = Join-Path $Out "filthy-cheater-mod-$($mod.version).zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 # Windows' own tar (bsdtar) writes standard zip paths (/); PowerShell 5.1's Compress-Archive writes "\".
-& "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C $stage filthy-cheater-mod.dll mod.json client-settings.json filthy-cheater-mod.Client.dll
+& "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C $stage filthy-cheater-mod.dll mod.json filthy-cheater-mod.Client.dll
 Check 'zip'
 $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "$sha  filthy-cheater-mod-$($mod.version).zip" | Set-Content -Encoding ascii "$zip.sha256"

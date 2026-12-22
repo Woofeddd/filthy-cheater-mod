@@ -1,9 +1,9 @@
 {
   "id": "filthy-cheater-mod",
   "name": "Filthy Cheater Mod",
-  "description": "Cheats for LocalExile, with LECE: MapHack (F9) with map icons, Auto Keys (F10: auto flasks, buff and timed skills, chicken), life bars, elite list, DPS meter and run info.",
+  "description": "Plugin framework with cheats for LocalExile, with LECE (menu F12, add your own plugins): 19 plugins in the style of ExileApi (health bars, minimap icons, item and preload alerts, Pickit, Stashie, tooltips, labyrinth, passive tree and more), MapHack (F9) and Auto Keys (F10). Credits: ExileApi by Qvin0000 and its contributors, Radar by instantsc.",
   "author": "Woofeddd & LootSloot",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "compatibleClientVersions": [
     "0.9.1-beta"
   ],
@@ -13,7 +13,7 @@
   ],
   "nativeClient": {
     "required": false,
-    "sdkVersionRange": ">=1.6.0 <2.0.0",
+    "sdkVersionRange": ">=1.8.1 <2.0.0",
     "supportedBuilds": [
       "3.29.3d",
       "3.29.3c"
@@ -21,7 +21,6 @@
     "assembly": "filthy-cheater-mod.Client.dll",
     "depends": [],
     "overlays": [],
-    "replaces": [],
-    "rawAccess": false
+    "replaces": []
   }
 }
