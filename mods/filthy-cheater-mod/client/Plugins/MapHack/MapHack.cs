@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using LocalExile.Client.Sdk;
@@ -221,6 +222,8 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private const int LootQueryMaxResults = 2048;
         private const long NativeUiProbeIntervalMs = 100;
         private const long NativeUiResumeDelayMs = 100;
+        // LECE has no GamePanel name for the main Atlas screen; poll its full-screen, node-filled panel lightly.
+        private const long AtlasProbeIntervalMs = 500;
         // A full native-UI-tree walk costs ~16 ms in a busy area.  Known panels are covered by IsPanelOpen and
         // server UI packets; this fallback only exists for client-created windows without any event.
         private const long NativeUiTreeFallbackIntervalMs = 30000;
@@ -350,6 +353,8 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private volatile bool _nativeUiHidden;
         private GamePanel _nativeUiBlockingPanel;
         private bool _nativeUiLargeOverlay;
+        private bool _nativeUiAtlas;
+        private long _lastAtlasProbeMs;
         private float _nativeUiOverlayWidth;
         private float _nativeUiOverlayHeight;
         private long _lastNativeUiProbeMs;
@@ -468,6 +473,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                     {
                         _nativeUiBlockingPanel = NativeUiPanels[i];
                         _nativeUiLargeOverlay = false;
+                        _nativeUiAtlas = false;
                         _nativeUiOverlayWidth = 0f;
                         _nativeUiOverlayHeight = 0f;
                         return true;
@@ -489,15 +495,59 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                     // GamePanel flag. Recognise any visible floating native window large enough to cover the game.
                     _nativeUiBlockingPanel = GamePanel.None;
                     _nativeUiLargeOverlay = true;
+                    _nativeUiAtlas = false;
                     _nativeUiOverlayWidth = overlayWidth;
                     _nativeUiOverlayHeight = overlayHeight;
                     return true;
                 }
             }
+            long now = Environment.TickCount64;
+            if (now - _lastAtlasProbeMs >= AtlasProbeIntervalMs)
+            {
+                _lastAtlasProbeMs = now;
+                _nativeUiAtlas = IsAtlasScreenOpen();
+            }
+            if (_nativeUiAtlas)
+            {
+                // The Atlas (the map screen) is not a GamePanel. Hide MapHack while it is open so the atlas passes,
+                // map names and counts stay readable.
+                _nativeUiBlockingPanel = GamePanel.None;
+                _nativeUiLargeOverlay = false;
+                _nativeUiOverlayWidth = 0f;
+                _nativeUiOverlayHeight = 0f;
+                return true;
+            }
             _nativeUiBlockingPanel = GamePanel.None;
             _nativeUiLargeOverlay = false;
             _nativeUiOverlayWidth = 0f;
             _nativeUiOverlayHeight = 0f;
+            return false;
+        }
+
+        /// <summary>
+        /// The Atlas is a full-screen native panel with one small control for each map node; it has no GamePanel flag.
+        /// Same test as MapsExchange.FindAtlas: a top-level panel covering at least 80% of the screen, owning 50+ controls.
+        /// The Tab world map is not such a panel (its children are few), so MapHack still draws on it.
+        /// </summary>
+        private bool IsAtlasScreenOpen()
+        {
+            try
+            {
+                IScreensService screens = _context.Game.Screens;
+                if ((screens.GetPanelControl(GamePanel.Minimap)?.Parent ?? _context.Game.Ui.GetRootControl()) is not { } hud) return false;
+                Vector2 screen = _owner.Graphics.ScreenSize;
+                if (screen.X <= 1f || screen.Y <= 1f) return false;
+                foreach (IUiControl panel in hud.GetChildren())
+                {
+                    if (!panel.Visible || !_owner.GameController.TryGetScreenRect(panel.Rect, out Vector2 min, out Vector2 max)) continue;
+                    if (max.X - min.X < screen.X * 0.8f || max.Y - min.Y < screen.Y * 0.8f) continue;
+                    if (NodesOnScreen.MostChildren(panel, 100).Count >= 50) return true;
+                }
+            }
+            catch
+            {
+                // Ignore transient UI tree teardown while changing areas or panels.
+            }
             return false;
         }
 
@@ -555,6 +605,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             if (!s.HideOnNativeUi)
             {
                 if (_nativeUiHidden) ResumeAfterNativeUi();
+                _nativeUiAtlas = false;
                 _nativeUiDirty = true;
                 return false;
             }
@@ -601,6 +652,8 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             _nativeUiClearSinceMs = 0;
             _nativeUiDirty = true;
             _nativeUiLargeOverlay = false;
+            _nativeUiAtlas = false;
+            _lastAtlasProbeMs = 0;
             _nativeUiOverlayWidth = 0f;
             _nativeUiOverlayHeight = 0f;
             Interlocked.Increment(ref _pathGeneration);

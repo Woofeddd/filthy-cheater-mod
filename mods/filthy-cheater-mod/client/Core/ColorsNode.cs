@@ -10,12 +10,20 @@ public sealed class ColorsNode(params IEnumerable<(string Name, uint Abgr)> colo
     readonly Dictionary<string, ColorNode> _colors = colors.DistinctBy(c => c.Name).ToDictionary(c => c.Name,
         c => new ColorNode((byte)c.Abgr, (byte)(c.Abgr >> 8), (byte)(c.Abgr >> 16), (byte)(c.Abgr >> 24)));
 
+    /// <summary>Chinese captions shown beside each color; the dictionary keys stay the saved color names.</summary>
+    public IReadOnlyDictionary<string, string>? DisplayNames { get; set; }
+
     public uint this[string name] => _colors[name];
 
     protected internal override void Draw(IOverlayDraw ui, string label)
     {
         ui.BeginCollapsingHeader(label);
-        foreach (var (name, color) in _colors) color.Draw(ui, SettingsParser.Words(name));
+        foreach (var (name, color) in _colors)
+        {
+            string shown = DisplayNames is { } names && names.TryGetValue(name, out string? caption) ? caption : SettingsParser.Words(name);
+            // Keep the stable saved key in the ImGui id so two colors may share the same Chinese text.
+            color.Draw(ui, $"{shown}##{name}");
+        }
         ui.EndCollapsingHeader();
     }
 

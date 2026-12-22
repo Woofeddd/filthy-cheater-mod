@@ -48,8 +48,14 @@ internal sealed class PreloadAlertSettings : ISettings
     [Menu("流放者颜色")]
     public ColorsNode ExileColors { get; set; } = Colors(PreloadGroup.Exile);
 
-    static ColorsNode Colors(PreloadGroup group) => new(PreloadRules.All.Where(r => r.Group == group)
-        .Select(r => (r.Setting, OverlayColors.Rgba((byte)(r.Rgb >> 16), (byte)(r.Rgb >> 8), (byte)r.Rgb))));
+    static ColorsNode Colors(PreloadGroup group)
+    {
+        PreloadRule[] rules = [.. PreloadRules.All.Where(r => r.Group == group)];
+        return new ColorsNode(rules.Select(r => (r.Setting, OverlayColors.Rgba((byte)(r.Rgb >> 16), (byte)(r.Rgb >> 8), (byte)r.Rgb))))
+        {
+            DisplayNames = rules.DistinctBy(r => r.Setting).ToDictionary(r => r.Setting, r => r.Text),
+        };
+    }
 }
 
 /// <summary>Says at the area's entrance what is in it. The server half knows the object types; ExileApi read the game's
@@ -162,7 +168,7 @@ internal sealed class PreloadAlert : BaseSettingsPlugin<PreloadAlertSettings>
             {
                 string setting = "EssenceOf" + name;
                 PreloadRule? rule = PreloadRules.All.FirstOrDefault(r => r.Setting == setting);
-                alerts[rule?.Text ?? $"未识别的精华：{name}"] = rule is null ? Settings.DefaultTextColor : Settings.EssenceColors[setting];
+                alerts[rule?.Text ?? EssenceLabel(name)] = rule is null ? Settings.DefaultTextColor : Settings.EssenceColors[setting];
             }
             // Rule texts are localized; every essence line contains “精华”.
             if (!alerts.Keys.Any(t => t.Contains("精华", StringComparison.Ordinal)) && _loaded.Any(p => p.EndsWith("Monolith", StringComparison.Ordinal)))
@@ -210,6 +216,14 @@ internal sealed class PreloadAlert : BaseSettingsPlugin<PreloadAlertSettings>
             alerts[$"流放者 {name}"] = Settings.DefaultTextColor;
         }
     }
+
+    /// <summary>Server essence ids that are not in the 24 default preload rules.</summary>
+    internal static string EssenceLabel(string name) => name switch
+    {
+        "Desolation" => "哀恸精华",
+        "NotEssence" => "非精华",
+        _ => "未识别的精华",
+    };
 
     /// <summary>The rule for a metadata path; of several the longest ("StrongboxDivination" is not a "Strongbox").</summary>
     internal static PreloadRule? Match(string path) => path.StartsWith(Meta, StringComparison.Ordinal)
