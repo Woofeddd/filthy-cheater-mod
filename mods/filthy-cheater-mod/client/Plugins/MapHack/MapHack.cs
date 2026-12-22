@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
@@ -224,6 +224,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private const int MobQueryMaxResults = 2048;
         private const int LootQueryMaxResults = 2048;
         private const long NativeUiProbeIntervalMs = 100;
+        private const long NativeUiQuickProbeIntervalMs = 200;
         private const long NativeUiResumeDelayMs = 100;
         // LECE has no GamePanel name for the main Atlas screen; poll its full-screen, node-filled panel lightly.
         private const long AtlasProbeIntervalMs = 500;
@@ -358,6 +359,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private bool _nativeUiLargeOverlay;
         private bool _nativeUiAtlas;
         private long _lastAtlasProbeMs;
+        private long _lastNativeUiQuickProbeMs;
         private float _nativeUiOverlayWidth;
         private float _nativeUiOverlayHeight;
         private long _lastNativeUiProbeMs;
@@ -389,6 +391,9 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         // Map icons (minimap icons of the whole area, hidden ones too, plus strongbox chests), refreshed every 500 ms.
         private const long IconRefreshIntervalMs = 500;
         private MapIcon[] _icons = [];
+        // Icons first seen non-hidden are "revealed". If the game marks one hidden again (event complete, box
+        // opened), "show hidden icons" must not resurrect it as a stale label.
+        private readonly HashSet<uint> _revealedIconIds = [];
         private long _lastIconRefreshMs;
         private readonly Dictionary<uint, string?> _strongboxCache = [];
 
@@ -505,6 +510,22 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 }
             }
             long now = Environment.TickCount64;
+            if (!scanTree && now - _lastNativeUiQuickProbeMs >= NativeUiQuickProbeIntervalMs)
+            {
+                // Most Alva / Incursion dialogues and the temple plan are large native top-level panels with no
+                // GamePanel flag or ScreenChanged event. A shallow scan is cheap enough to poll often; the full
+                // 4096-control walk stays on the slow fallback so it cannot stall the main thread.
+                _lastNativeUiQuickProbeMs = now;
+                if (IsLargeNativeUiOverlayOpenTopLevel(out float quickWidth, out float quickHeight))
+                {
+                    _nativeUiBlockingPanel = GamePanel.None;
+                    _nativeUiLargeOverlay = true;
+                    _nativeUiAtlas = false;
+                    _nativeUiOverlayWidth = quickWidth;
+                    _nativeUiOverlayHeight = quickHeight;
+                    return true;
+                }
+            }
             if (now - _lastAtlasProbeMs >= AtlasProbeIntervalMs)
             {
                 _lastAtlasProbeMs = now;
@@ -524,6 +545,32 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             _nativeUiLargeOverlay = false;
             _nativeUiOverlayWidth = 0f;
             _nativeUiOverlayHeight = 0f;
+            return false;
+        }
+
+        /// <summary>Cheap high-frequency probe: large top-level native window under the HUD's parent (Alva/temple).</summary>
+        private bool IsLargeNativeUiOverlayOpenTopLevel(out float width, out float height)
+        {
+            width = 0f;
+            height = 0f;
+            try
+            {
+                IScreensService screens = _context.Game.Screens;
+                if ((screens.GetPanelControl(GamePanel.Minimap)?.Parent ?? _context.Game.Ui.GetRootControl()) is not { } hud) return false;
+                foreach (IUiControl control in hud.GetChildren())
+                {
+                    if (!control.Visible) continue;
+                    UiRect rect = control.Rect;
+                    if (rect.Width < 1200f || rect.Height < 800f || rect.Width >= 2300f || rect.Height >= 1500f) continue;
+                    width = rect.Width;
+                    height = rect.Height;
+                    return true;
+                }
+            }
+            catch
+            {
+                // Ignore transient UI teardown while panels are opened or closed.
+            }
             return false;
         }
 
@@ -657,6 +704,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             _nativeUiLargeOverlay = false;
             _nativeUiAtlas = false;
             _lastAtlasProbeMs = 0;
+            _lastNativeUiQuickProbeMs = 0;
             _nativeUiOverlayWidth = 0f;
             _nativeUiOverlayHeight = 0f;
             Interlocked.Increment(ref _pathGeneration);
@@ -756,6 +804,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             _redStarCache.Clear();
             _loot = [];
             _icons = [];
+            _revealedIconIds.Clear();
             _strongboxCache.Clear();
             _lastIconRefreshMs = 0;
             _lastLootRefreshMs = 0;
@@ -1889,7 +1938,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             for (int i = 0; i < icons.Count; i++)
             {
                 MinimapIconInfo icon = icons[i];
-                if (string.IsNullOrEmpty(icon.IconId) || (icon.IsHidden && !includeHidden)) continue;
+                if (!MapIcons.ShouldDraw(icon, includeHidden, _revealedIconIds)) continue;
                 if (!MapIcons.TryClassify(icon.IconId, out MapIconKind kind, out string label)) continue;
                 if ((mask & (1u << (int)kind)) == 0) continue;
                 float gx = icon.GridX, gy = icon.GridY;

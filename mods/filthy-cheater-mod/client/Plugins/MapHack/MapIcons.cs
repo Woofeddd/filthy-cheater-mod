@@ -124,6 +124,21 @@ internal static class MapIcons
         return mask;
     }
 
+    /// <summary>
+    /// Hidden icons are shown before discovery, but once the game has revealed an icon it must not come back
+    /// when it turns hidden again after completion/opening. The area reset clears the remembered ids.
+    /// </summary>
+    public static bool ShouldDraw(MinimapIconInfo icon, bool includeHidden, HashSet<uint> revealed)
+    {
+        if (string.IsNullOrEmpty(icon.IconId)) return false;
+        if (!icon.IsHidden)
+        {
+            if (icon.EntityId != 0) revealed.Add(icon.EntityId);
+            return true;
+        }
+        return includeHidden && !revealed.Contains(icon.EntityId);
+    }
+
     public static bool TryClassify(string iconId, out MapIconKind kind, out string label)
     {
         // "Some monster is here" markers are shared by many mechanics (BlightMonster is also baked into every
