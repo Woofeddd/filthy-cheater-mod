@@ -27,7 +27,9 @@ internal readonly record struct MapTarget(
     float Gy,
     float Wx,
     float Wy,
-    float Wz);
+    float Wz,
+    uint EntityId = 0,
+    MapIconKind? IconKind = null);
 
 /// <summary>Phase 2 C->S subscription toggle sent on channel "filthy-cheater-mod" via LECE 0x02CA slot 0xA0.</summary>
 public sealed record MapMobsSubscribe(bool Enabled);
@@ -182,6 +184,8 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
     {
         private const long MobRefreshIntervalMs = 100;
         private const long TargetRefreshIntervalMs = 500;
+        // Cheap entity-state check between target queries: a finished event or dead boss must not leave a stale tag.
+        private const long TargetLivenessIntervalMs = 100;
         private const long DoorHintRefreshIntervalMs = 3000;
         // A query that found no door hints in this area is re-checked only occasionally. (A 5 s "unreachable
         // target" retry used to shorten this, but it fired again and again in maps with disconnected regions and
@@ -337,6 +341,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private long _lastPathLaunchMs;
         private double _pathMsLast;
         private long _lastTargetRefreshMs;
+        private long _lastTargetLivenessMs;
         private long _mobRefreshIntervalMs = MobRefreshIntervalMs;
         private long _targetRefreshIntervalMs = TargetRefreshIntervalMs;
         private long _lootRefreshIntervalMs = LootRefreshIntervalMs;
@@ -806,7 +811,11 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             _loot = [];
             _icons = [];
             var revealArea = _context.Game.Lifecycle.CurrentArea;
-            _revealedIconIds = _revealedIconMemory.ForArea(revealArea is null ? null : revealArea.AreaId + "|" + revealArea.AreaSeed);
+            // OnAreaEntered already selected the set with the event's own AreaId|Seed. Do not replace it with a new
+            // empty set while Lifecycle.CurrentArea is null (for example between two areas): that erased the per-area
+            // reveal memory right after entry, so a completed event's hidden icon came back as "not discovered yet".
+            if (revealArea is { AreaId: { Length: > 0 } areaId })
+                _revealedIconIds = _revealedIconMemory.ForArea(areaId + "|" + revealArea.AreaSeed);
             _strongboxCache.Clear();
             _atlasDetector.Forget();
             _lastIconRefreshMs = 0;
@@ -815,6 +824,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             _lastPathPlayerGy = float.NaN;
             _lastPathLaunchMs = 0;
             _lastTargetRefreshMs = 0;
+            _lastTargetLivenessMs = 0;
             _lastMobRefreshMs = 0;
             _moveAnchorMs = 0;
             _movingUntilMs = 0;
@@ -1049,6 +1059,11 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
 
             bool needMobs = s.MobDisplay || s.MobPacks || (s.TraceLines && s.IsTargetEnabled(MapTargetKind.Boss));
             bool needTargets = s.TraceLines && s.TraceTargetMask != 0;
+            if (needTargets && _targets.Length > 0 && now - _lastTargetLivenessMs >= TargetLivenessIntervalMs)
+            {
+                _lastTargetLivenessMs = now;
+                PruneFinishedTargets();
+            }
             bool pathWanted = needTargets && _walkGrid is not null && _targets.Length > 0;
 
             // Re-plan only for a valid move beyond the threshold, or after a target/terrain change (which sets _pathDirty).
@@ -1817,8 +1832,13 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             {
                 MinimapIconInfo icon = icons[i];
                 if (icon.IsHidden || string.IsNullOrEmpty(icon.IconId)) continue;
+                // This pass sees the same live icon list as RefreshIcons at another cadence (the two adapt independently).
+                // Record every visible icon here too: a fast event can finish between two backed-off MapIcons refreshes,
+                // and its reveal must still be remembered when the game hides the icon again after completion.
+                if (icon.EntityId != 0) _revealedIconIds.Add(icon.EntityId);
                 if (!TryClassifyMinimapIcon(icon.IconId, out MapTargetKind kind, out string fallbackLabel)) continue;
-                if (MapIcons.TryClassify(icon.IconId, out MapIconKind iconKind, out _) && IsFinishedIcon(icon, iconKind)) continue;
+                bool hasIconKind = MapIcons.TryClassify(icon.IconId, out MapIconKind iconKind, out _);
+                if (hasIconKind && IsFinishedIcon(icon, iconKind)) continue;
                 if ((targetMask & (1 << (int)kind)) == 0) continue;
 
                 float gx = icon.GridX;
@@ -1832,7 +1852,8 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 }
                 float wz = SampleHeight(gx, gy, playerWz);
                 string label = ResolveDisplayName(icon.EntityId, fallbackLabel);
-                AddTargetDeduped(found, new MapTarget(kind, label, gx, gy, wx, wy, wz));
+                AddTargetDeduped(found, new MapTarget(kind, label, gx, gy, wx, wy, wz,
+                    icon.EntityId, hasIconKind ? iconKind : null));
             }
 
             // 2. Area transitions (exits/doors that may not carry a separate MinimapIcon).
@@ -1864,7 +1885,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                     ref readonly MapHackDraw.MobPoint m = ref mobs[i];
                     if (m.Rarity < 3) break; // _mobs is sorted by rarity descending!
                     string label = ResolveDisplayName(m.EntityId, "首领");
-                    AddTargetDeduped(found, new MapTarget(MapTargetKind.Boss, label, m.Gx, m.Gy, m.Wx, m.Wy, m.Wz));
+                    AddTargetDeduped(found, new MapTarget(MapTargetKind.Boss, label, m.Gx, m.Gy, m.Wx, m.Wy, m.Wz, m.EntityId));
                 }
             }
 
@@ -2001,9 +2022,81 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
 
         private bool IsFinishedIcon(in MinimapIconInfo icon, MapIconKind kind)
         {
-            if (kind is not (MapIconKind.Shrine or MapIconKind.Delve or MapIconKind.MapOre or MapIconKind.Syndicate)) return false;
+            if (kind is not (MapIconKind.Shrine or MapIconKind.Delve or MapIconKind.MapOre or MapIconKind.Syndicate
+                or MapIconKind.Smuggler or MapIconKind.Strongbox)) return false;
             WorldEntitySnapshot? entity = _context.Game.World.GetEntity(icon.EntityId);
-            return MapIcons.IsCompletedEntityIcon(kind, entity is not null, entity?.IsAlive == true, entity?.IsTargetable == true);
+            bool opened = entity is { } e && (e.Kind & WorldEntityKind.Opened) != 0;
+            return MapIcons.IsCompletedEntityIcon(kind, entity is not null, entity?.IsAlive == true,
+                entity?.IsTargetable == true, opened);
+        }
+
+        /// <summary>
+        /// Drops a target as soon as the live entity says its event is over, instead of waiting for the next (possibly
+        /// backed-off) minimap-icon query. This is the same per-entity state gate IconsBuilder gives a monster's label.
+        /// </summary>
+        private bool PruneFinishedTargets()
+        {
+            MapTarget[] targets = _targets;
+            if (targets.Length == 0) return false;
+            int kept = 0;
+            for (int i = 0; i < targets.Length; i++)
+            {
+                if (IsFinishedTarget(targets[i])) continue;
+                if (kept != i) targets[kept] = targets[i];
+                kept++;
+            }
+            if (kept == targets.Length) return false;
+            if (kept == 0) _targets = [];
+            else
+            {
+                var live = new MapTarget[kept];
+                Array.Copy(targets, live, kept);
+                _targets = live;
+            }
+            _tracePaths = [];
+            _pathDirty = true;
+            CancelInFlightPathJob();
+            return true;
+        }
+
+        private bool IsFinishedTarget(in MapTarget target)
+        {
+            if (target.EntityId == 0 || target.Kind is not (MapTargetKind.Objective or MapTargetKind.Boss)) return false;
+            WorldEntitySnapshot? now = _context.Game.World.GetEntity(target.EntityId);
+            if (target.Kind == MapTargetKind.Boss)
+            {
+                // A dormant boss may not be among the client's entities; keep it until a refresh resolves it.
+                return now is { IsMonster: true } boss && (!boss.IsAlive || boss.Hp <= 0);
+            }
+            if (now is null) return true; // the event entity was removed: its icon/tag is stale
+            if ((now.Kind & WorldEntityKind.Opened) != 0) return true; // opened cache, strongbox, ...
+            if (now.IsMonster) return !now.IsAlive || now.Hp <= 0;
+            // Most league events (Essence, Breach, ...) keep a dead MinimapIcon marker entity. Their completion is the
+            // game hiding (or dropping) the icon, not the marker's own life. Read the shared icon snapshot so the tag
+            // goes away even when the next RefreshTargets pass is backed off; there is no native query on this path.
+            if (target.IconKind is not null && IsTargetIconGoneOrHidden(target.EntityId)) return true;
+            return target.IconKind is { } kind
+                && MapIcons.IsCompletedEntityIcon(kind, true, now.IsAlive, now.IsTargetable, false);
+        }
+
+        /// <summary>
+        /// True when the last shared minimap-icon snapshot says the target's icon is hidden or no longer listed. Both
+        /// refresh paths use this snapshot (2 s TTL); a stale or missing snapshot leaves the decision to the next
+        /// refresh rather than forcing another native query from the 100 ms prune.
+        /// </summary>
+        private bool IsTargetIconGoneOrHidden(uint entityId)
+        {
+            if (entityId == 0) return false;
+            IReadOnlyList<MinimapIconInfo>? cached = _minimapIconsCache;
+            long at = _minimapIconsCacheAtMs;
+            if (cached is null || at == 0 || Environment.TickCount64 - at > MinimapIconSharedCacheMs) return false;
+            for (int i = 0; i < cached.Count; i++)
+            {
+                MinimapIconInfo icon = cached[i];
+                if (icon.EntityId != entityId) continue;
+                return icon.IsHidden;
+            }
+            return true;
         }
 
         // Same kinds at (nearly) the same cells: a moving boss within 3 cells does not restart the path search.
@@ -2156,7 +2249,8 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         // e.g. "萨恩城 (The City of Sarn)". Keep the localized part for map badges.
         private static string NormalizeDisplayLabel(string name)
         {
-            string value = name.Trim();
+            string value = Hud.PlainLabel(name).Trim();
+            if (value.Length == 0) return name.Trim();
             while (value.Length > 1)
             {
                 char close = value[^1];

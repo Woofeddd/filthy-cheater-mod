@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using System.Text;
 using LocalExile.Client.Sdk.Engine;
 
 namespace FilthyCheater.Client;
@@ -10,6 +11,32 @@ internal static class Hud
     public static readonly uint White = Rgb(255, 255, 255), Magic = Rgb(136, 136, 255), Rare = Rgb(255, 255, 119), Unique = Rgb(175, 96, 37);
 
     static uint Rgb(byte r, byte g, byte b) => OverlayColors.Rgba(r, g, b);
+
+    /// <summary>Plain display text from the game's rich-text markup, e.g. "&lt;rgb(255,0,128)&gt;{走私者秘藏}" to "走私者秘藏".</summary>
+    public static string PlainLabel(string text)
+    {
+        if (string.IsNullOrEmpty(text) || text.IndexOfAny(['<', '{', '}']) < 0) return text;
+        var plain = new StringBuilder(text.Length);
+        bool markup = false;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '<' && i + 2 < text.Length)
+            {
+                char after = text[i + 1];
+                int close = text.IndexOf('>', i + 2);
+                if ((after == '/' || char.IsLetter(after)) && close > 0 && close - i <= 64)
+                {
+                    markup = true;
+                    i = close;
+                    continue;
+                }
+            }
+            if (markup && (c == '{' || c == '}')) continue;
+            plain.Append(c);
+        }
+        return plain.ToString();
+    }
 
     public static uint RarityColor(ItemRarity rarity) => rarity switch
     {

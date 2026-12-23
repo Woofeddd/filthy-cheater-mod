@@ -1,4 +1,5 @@
 using LocalExile.Client.Sdk.Engine;
+using FilthyCheater.Client;
 
 namespace FilthyCheater.Core;
 
@@ -94,6 +95,7 @@ public sealed class EntityListWrapper
     {
         if (_names.TryGetValue(e.EntityId, out string? name)) return name;
         name = _world.GetEntityExtra(e.EntityId)?.DisplayName?.Trim();
+        if (!string.IsNullOrEmpty(name)) name = Hud.PlainLabel(name).Trim();
         if (string.IsNullOrEmpty(name)) name = e.MetadataPath[(e.MetadataPath.LastIndexOf('/') + 1)..];
         return _names[e.EntityId] = name;
     }

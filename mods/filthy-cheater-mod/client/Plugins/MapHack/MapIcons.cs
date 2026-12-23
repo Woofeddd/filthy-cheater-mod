@@ -182,15 +182,18 @@ internal static class MapIcons
     /// <summary>
     /// Some completed events keep the game's minimap icon visible (IsHidden stays false). A claimed map shrine
     /// keeps life 1 but is no longer targetable; an idle shrine is targetable. Delve veins and Settlers map ores
-    /// use the same interaction-target rule; a defeated Syndicate member is no longer alive.
+    /// use the same interaction-target rule; a defeated Syndicate member is no longer alive. A Smuggler's Cache
+    /// or strongbox is opened through the entity's Opened flag, also while the game still lists a hidden icon.
     /// </summary>
-    public static bool IsCompletedEntityIcon(MapIconKind kind, bool hasEntity, bool isAlive, bool isTargetable)
+    public static bool IsCompletedEntityIcon(MapIconKind kind, bool hasEntity, bool isAlive, bool isTargetable,
+        bool isOpened = false)
     {
         if (!hasEntity) return false;
         return kind switch
         {
             MapIconKind.Shrine or MapIconKind.Delve or MapIconKind.MapOre => !isTargetable,
             MapIconKind.Syndicate => !isAlive,
+            MapIconKind.Smuggler or MapIconKind.Strongbox => isOpened,
             _ => false,
         };
     }
