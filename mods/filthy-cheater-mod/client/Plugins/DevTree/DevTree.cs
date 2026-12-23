@@ -9,23 +9,23 @@ namespace FilthyCheater.Client;
 internal sealed class DevSetting : ISettings
 {
     public ToggleNode Enable { get; set; } = new(false);
-    [Menu("Toggle window", "The key shows and hides the window; off: it is there while the plugin is on.")]
+    [Menu("切换窗口", "启用后由快捷键显示或隐藏窗口；关闭时，只要插件处于开启状态，窗口就始终显示。")]
     public ToggleNode ToggleWindow { get; set; } = new(false);
     [IgnoreMenu]
     public ToggleNode ToggleWindowState { get; set; } = new(true);
-    [Menu("Toggle window key")]
+    [Menu("切换窗口快捷键")]
     public HotkeyNode ToggleWindowKey { get; set; } = new("Num9");
-    [Menu("Debug Nearest Ents")]
+    [Menu("调试附近实体")]
     public HotkeyNode DebugNearestEnts { get; set; } = new("Num6");
-    [Menu("Debug Hover Item")]
+    [Menu("调试悬停物品")]
     public HotkeyNode DebugHoverItem { get; set; } = new("Num5");
-    [Menu("Nearest Ents Range")]
+    [Menu("附近实体范围")]
     public RangeNode<int> NearestEntsRange { get; set; } = new(300, 1, 2000);
-    [Menu("Limit for collections")]
+    [Menu("集合数量上限")]
     public RangeNode<int> LimitForCollection { get; set; } = new(500, 2, 5000);
-    [Menu("Limit Entries Drawn", 1)]
+    [Menu("限制绘制条目", 1)]
     public ToggleNode LimitEntriesDrawn { get; set; } = new(true);
-    [Menu("Entries Draw Limit", -1, 1)]
+    [Menu("绘制条目上限", -1, 1)]
     public RangeNode<int> EntriesDrawLimit { get; set; } = new(500, 1, 5000);
 }
 
@@ -34,6 +34,7 @@ internal sealed class DevTree : BaseSettingsPlugin<DevSetting>
 {
     const string All = "All";
     static readonly string[] Rarities = [.. Enum.GetNames<ItemRarity>(), All];
+    static readonly string[] RarityNames = [.. Rarities[..^1].Select(r => r switch { "Normal" => "普通", "Magic" => "魔法", "Rare" => "稀有", "Unique" => "传奇", "Unknown" => "未知", _ => r }), "全部"];
     static readonly uint Orange = OverlayColors.Rgba(255, 165, 0), Red = OverlayColors.Rgba(255, 60, 60), Yellow = OverlayColors.Rgba(255, 255, 0),
         Black = OverlayColors.Rgba(0, 0, 0), SlateGray = OverlayColors.Rgba(47, 79, 79), White = OverlayColors.Rgba(255, 255, 255), Clear = 0;
 
@@ -45,8 +46,8 @@ internal sealed class DevTree : BaseSettingsPlugin<DevSetting>
 
     public DevTree()
     {
-        Name = "Dev Tree";
-        Description = "Shows what a plugin can read: game objects as a tree, entities around you, the UI under the mouse. Click a value to copy it.";
+        Name = "开发树";
+        Description = "显示插件能够读取的内容：以树状呈现的游戏对象、周围的实体，以及鼠标所指的界面。点击数值即可复制。";
     }
 
     public override void OnLoad()
@@ -98,8 +99,8 @@ internal sealed class DevTree : BaseSettingsPlugin<DevSetting>
     void CheckAddress()
     {
         if (!nint.TryParse(_address.Trim(), System.Globalization.NumberStyles.HexNumber, null, out nint wanted)) return;
-        if (GameController.Game.Ui.GetRootControl() is { } root && PathTo(root, wanted) is { } path) LogMessage($"IS gui element! Path from root: [{string.Join(", ", path)}]");
-        else LogMessage("NOT a gui element!");
+        if (GameController.Game.Ui.GetRootControl() is { } root && PathTo(root, wanted) is { } path) LogMessage($"是界面元素！从根控件开始的路径：[{string.Join(", ", path)}]");
+        else LogMessage("不是界面元素！");
     }
 
     /// <summary>The way to the control at an address, as the numbers of the children; null: there is none.</summary>
@@ -131,32 +132,32 @@ internal sealed class DevTree : BaseSettingsPlugin<DevSetting>
 
     void DrawWindow(IOverlayDraw ui)
     {
-        if (ui.Button("Reload")) InitObjects();
+        if (ui.Button("重新加载")) InitObjects();
         ui.SameLine();
         ui.SetNextItemWidth(200f);
-        ui.InputText("Filter", ref _filter, null, 128);
+        ui.InputText("筛选", ref _filter, null, 128);
         ui.SameLine();
         ui.SetNextItemWidth(128f);
-        ui.Combo("Rarity", ref _rarity, Rarities);
+        ui.Combo("稀有度", ref _rarity, RarityNames);
         ui.SameLine();
-        if (ui.Button("Debug around entities")) FindEntities();
+        if (ui.Button("调试周围实体")) FindEntities();
 
         ui.SetNextItemWidth(128f);
-        ui.InputText("CheckAddressIsGuiObject", ref _address, null, 32);
+        ui.InputText("界面对象地址", ref _address, null, 32);
         ui.SameLine();
-        if (ui.Button("Check")) CheckAddress();
+        if (ui.Button("检查")) CheckAddress();
 
-        foreach (var (name, value) in _objects) Branch(ui, name, () => value);
-        Branch(ui, "Player", () => GameController.Player);
-        Branch(ui, "Inventory", () => GameController.Game.Inventory.GetInventory(1));
-        Branch(ui, "Inventory panel", () => GameController.Game.Screens.GetPanelControl(GamePanel.Inventory));
-        Branch(ui, "Items on ground", () => GameController.Entities.Where(e => e.IsWorldItem).ToList());
-        Branch(ui, "Area", () => GameController.Area);
-        Branch(ui, "UIHover", () => GameController.Game.Hover.HoveredControl);
-        Branch(ui, "UIHover as Item", HoveredDetails);
-        Branch(ui, "Only visible InGameUi", () => GameController.Game.Ui.GetRootControl()?.GetChildren().Where(c => c.Visible).ToList());
+        foreach (var (name, value) in _objects) Branch(ui, ObjectLabel(name), () => value);
+        Branch(ui, "玩家", () => GameController.Player);
+        Branch(ui, "背包", () => GameController.Game.Inventory.GetInventory(1));
+        Branch(ui, "背包面板", () => GameController.Game.Screens.GetPanelControl(GamePanel.Inventory));
+        Branch(ui, "地面物品", () => GameController.Entities.Where(e => e.IsWorldItem).ToList());
+        Branch(ui, "区域", () => GameController.Area);
+        Branch(ui, "悬停界面元素", () => GameController.Game.Hover.HoveredControl);
+        Branch(ui, "悬停界面元素（按物品解析）", HoveredDetails);
+        Branch(ui, "仅可见的游戏内界面", () => GameController.Game.Ui.GetRootControl()?.GetChildren().Where(c => c.Visible).ToList());
         if (_entities.Count == 0) return;
-        if (ui.BeginTreeNode($"Entities {_entities.Count}###Entities"))
+        if (ui.BeginTreeNode($"实体 {_entities.Count}###Entities"))
         {
             CameraState camera = GameController.Game.Camera.GetState();
             foreach (var (entity, i) in _entities.Take(Limit).Select((e, i) => (e, i)))
@@ -176,6 +177,16 @@ internal sealed class DevTree : BaseSettingsPlugin<DevSetting>
 
     int Limit => Settings.LimitForCollection;
 
+    static string ObjectLabel(string name) => name switch
+    {
+        "GameController" => "游戏控制器",
+        "Game" => "游戏",
+        "ServerData" => "服务器数据",
+        "Plugins" => "插件",
+        "Stored UIHover" => "已保存的悬停界面",
+        _ => name,
+    };
+
     /// <summary>A line that opens; its content is only read while it is open.</summary>
     void Branch(IOverlayDraw ui, string label, Func<object?> read, string? id = null)
     {
@@ -192,7 +203,7 @@ internal sealed class DevTree : BaseSettingsPlugin<DevSetting>
     {
         switch (value)
         {
-            case null: ui.TextColored(Red, "Null"); break;
+            case null: ui.TextColored(Red, "空值"); break;
             case var simple when IsSimple(simple.GetType()): Copy(ui, simple); break;
             case IEnumerable list: Items(ui, list); break;
             default: Members(ui, value); break;
@@ -204,7 +215,7 @@ internal sealed class DevTree : BaseSettingsPlugin<DevSetting>
         string key = $"{RuntimeHelpers.GetHashCode(list)}";
         int skip = _skips.GetValueOrDefault(key), index = -1, shown = 0;
         ui.SetNextItemWidth(100f);
-        if (ui.InputInt($"Skip##{key}", ref skip, 1)) _skips[key] = Math.Max(0, skip);
+        if (ui.InputInt($"跳过##{key}", ref skip, 1)) _skips[key] = Math.Max(0, skip);
         foreach (object? item in list)
         {
             if (++index < skip) continue;
@@ -216,7 +227,7 @@ internal sealed class DevTree : BaseSettingsPlugin<DevSetting>
             if (item is null || IsSimple(item.GetType())) Row(ui, $"[{index}]", item);
             else Node(ui, $"[{index}] {Title(item)}", item, $"{index}");
         }
-        if (index < 0) ui.TextColored(Red, "[Empty]");
+        if (index < 0) ui.TextColored(Red, "[空]");
     }
 
     void Members(IOverlayDraw ui, object value)
@@ -227,17 +238,17 @@ internal sealed class DevTree : BaseSettingsPlugin<DevSetting>
         if (value is IUiControl control)
         {
             FrameOnHover(ui, control);
-            Branch(ui, "GetChildren()", () => control.GetChildren().ToList());
+            Branch(ui, "获取子控件", () => control.GetChildren().ToList());
         }
         ui.BeginTabBar("Tabs");
-        ui.BeginTabItem("Properties");
+        ui.BeginTabItem("属性");
         foreach (PropertyInfo p in type.GetProperties(Public).Where(p => p.CanRead && p.GetIndexParameters().Length == 0 && !p.PropertyType.IsByRefLike && !p.PropertyType.IsByRef)
             .OrderBy(p => !IsSimple(p.PropertyType)).ThenBy(p => p.Name, StringComparer.Ordinal))
         {
             Member(ui, p.Name, p.PropertyType, () => p.GetValue(value));
         }
         ui.EndTabItem();
-        ui.BeginTabItem("Fields");
+        ui.BeginTabItem("字段");
         foreach (FieldInfo f in type.GetFields(Every).Where(f => !f.Name.StartsWith('<')).OrderBy(f => f.Name, StringComparer.Ordinal)) Member(ui, f.Name, f.FieldType, () => f.GetValue(value));
         ui.EndTabItem();
         ui.EndTabBar();
@@ -280,7 +291,7 @@ internal sealed class DevTree : BaseSettingsPlugin<DevSetting>
     {
         ui.Text($"{name}: ");
         ui.SameLine();
-        if (value is null) ui.TextColored(Red, "Null");
+        if (value is null) ui.TextColored(Red, "空值");
         else Copy(ui, value, name);
     }
 

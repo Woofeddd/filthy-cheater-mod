@@ -5,32 +5,57 @@ namespace FilthyCheater.Client;
 internal sealed class PreloadAlertSettings : ISettings
 {
     public ToggleNode Enable { get; set; } = new(true);
+    [Menu("在藏身处显示")]
     public ToggleNode ShowInHideout { get; set; } = new(false);
-    [Menu("Load Only Metadata", "Off: object types without a known path too, as numbers in the dumps.")]
+    [Menu("只加载元数据", "关闭：也加载没有已知路径的对象类型，导出中显示为数字。")]
     public ToggleNode LoadOnlyMetadata { get; set; } = new(true);
+    [Menu("精华")]
     public ToggleNode Essence { get; set; } = new(true);
+    [Menu("普兰德斯宝箱")]
     public ToggleNode PerandusBoxes { get; set; } = new(true);
+    [Menu("腐化区域")]
     public ToggleNode CorruptedArea { get; set; } = new(true);
-    [Menu("Corrupted Title", "Colors the area's name (MiscInformation) instead of a line of its own.")]
+    [Menu("腐化区域标题", "用颜色标出区域名称（杂项信息）而不是单独一行。")]
     public ToggleNode CorruptedTitle { get; set; } = new(true);
+    [Menu("大师")]
     public ToggleNode Masters { get; set; } = new(true);
+    [Menu("流放者")]
     public ToggleNode Exiles { get; set; } = new(true);
+    [Menu("保险箱")]
     public ToggleNode Strongboxes { get; set; } = new(true);
+    [Menu("猎魔")]
     public ToggleNode Bestiary { get; set; } = new(true);
+    [Menu("文字大小")]
     public RangeNode<int> TextSize { get; set; } = new(16, 10, 50);
+    [Menu("背景颜色")]
     public ColorNode BackgroundColor { get; set; } = new(0, 0, 0, 200);
+    [Menu("默认文字颜色")]
     public ColorNode DefaultTextColor { get; set; } = new(210, 210, 210);
+    [Menu("腐化区域颜色")]
     public ColorNode CorruptedAreaColor { get; set; } = new(208, 31, 144);
+    [Menu("腐化残余颜色")]
     public ColorNode RemnantOfCorruption { get; set; } = new(255, 255, 0);
+    [Menu("猎魔颜色")]
     public ColorNode BestiaryColor { get; set; } = new(255, 165, 0);
+    [Menu("精华颜色")]
     public ColorsNode EssenceColors { get; set; } = Colors(PreloadGroup.Essence);
+    [Menu("普兰德斯宝箱颜色")]
     public ColorsNode PerandusColors { get; set; } = Colors(PreloadGroup.Perandus);
+    [Menu("大师颜色")]
     public ColorsNode MasterColors { get; set; } = Colors(PreloadGroup.Master);
+    [Menu("保险箱颜色")]
     public ColorsNode StrongboxColors { get; set; } = Colors(PreloadGroup.Strongbox);
+    [Menu("流放者颜色")]
     public ColorsNode ExileColors { get; set; } = Colors(PreloadGroup.Exile);
 
-    static ColorsNode Colors(PreloadGroup group) => new(PreloadRules.All.Where(r => r.Group == group)
-        .Select(r => (r.Setting, OverlayColors.Rgba((byte)(r.Rgb >> 16), (byte)(r.Rgb >> 8), (byte)r.Rgb))));
+    static ColorsNode Colors(PreloadGroup group)
+    {
+        PreloadRule[] rules = [.. PreloadRules.All.Where(r => r.Group == group)];
+        return new ColorsNode(rules.Select(r => (r.Setting, OverlayColors.Rgba((byte)(r.Rgb >> 16), (byte)(r.Rgb >> 8), (byte)r.Rgb))))
+        {
+            DisplayNames = rules.DistinctBy(r => r.Setting).ToDictionary(r => r.Setting, r => r.Text),
+        };
+    }
 }
 
 /// <summary>Says at the area's entrance what is in it. The server half knows the object types; ExileApi read the game's
@@ -40,18 +65,17 @@ internal sealed class PreloadAlert : BaseSettingsPlugin<PreloadAlertSettings>
     const string Alerts = "preload_alerts.txt", Personal = "preload_alerts_personal.txt", DumpFolder = "Dumps", Meta = "Metadata/";
     const ushort F5 = 0x74;
     const string DefaultAlerts = """
-        # Path of an object;text;color RRGGBB (or RRGGBBAA). Your own lines: preload_alerts_personal.txt
-        Metadata/MiscellaneousObjects/Abyss/AbyssStartNode;Abyss;3CDCBE
-        Metadata/MiscellaneousObjects/Breach/BreachObject;Breach;F064FF
-        Metadata/MiscellaneousObjects/Affliction/AfflictionInitiator;Delirium Mirror;EBEBEB
-        Metadata/MiscellaneousObjects/Expedition/ExpeditionDetonator;Expedition;FF963C
-        Metadata/MiscellaneousObjects/PrimordialBosses/TangleAltar;Eldritch Altar (Eater);FF78C8
-        Metadata/MiscellaneousObjects/PrimordialBosses/CleansingFireAltar;Eldritch Altar (Exarch);FF6E28
-        Metadata/MiscellaneousObjects/MercenaryMarker;Mercenary;C8A06E
-        Metadata/Terrain/Leagues/Legion/Objects/LegionInitiator;Legion;DCDCFF
-        Metadata/Terrain/Leagues/Ritual/RitualRuneObject;Ritual;FF4646
-        Metadata/Terrain/Leagues/Blight/Objects/BlightPump;Blight;BEE63C
-
+        # 对象路径;文字;颜色 RRGGBB（或 RRGGBBAA）。自定义行：preload_alerts_personal.txt
+        Metadata/MiscellaneousObjects/Abyss/AbyssStartNode;深渊;3CDCBE
+        Metadata/MiscellaneousObjects/Breach/BreachObject;裂隙;F064FF
+        Metadata/MiscellaneousObjects/Affliction/AfflictionInitiator;惊悸迷雾之镜;EBEBEB
+        Metadata/MiscellaneousObjects/Expedition/ExpeditionDetonator;先祖秘藏;FF963C
+        Metadata/MiscellaneousObjects/PrimordialBosses/TangleAltar;灭界者祭坛;FF78C8
+        Metadata/MiscellaneousObjects/PrimordialBosses/CleansingFireAltar;焚界者祭坛;FF6E28
+        Metadata/MiscellaneousObjects/MercenaryMarker;佣兵;C8A06E
+        Metadata/Terrain/Leagues/Legion/Objects/LegionInitiator;永恒军团;DCDCFF
+        Metadata/Terrain/Leagues/Ritual/RitualRuneObject;仪式;FF4646
+        Metadata/Terrain/Leagues/Blight/Objects/BlightPump;凋落;BEE63C
         """;
 
     Dictionary<string, (string Text, uint? Color)> _config = [];
@@ -68,7 +92,8 @@ internal sealed class PreloadAlert : BaseSettingsPlugin<PreloadAlertSettings>
     public PreloadAlert()
     {
         Order = -40;
-        Description = $"What is in the area, from the moment you enter. F5 reads it again. Further objects: {Alerts} and {Personal} in the plugins' folder.";
+        Name = "预加载提示";
+        Description = $"进入区域时提示城内有什么。F5 会重新读取。更多对象可写入插件文件夹中的 {Alerts} 和 {Personal}。";
     }
 
     public override void OnLoad()
@@ -91,7 +116,7 @@ internal sealed class PreloadAlert : BaseSettingsPlugin<PreloadAlertSettings>
         foreach (string line in ConfigFile.ReadLines(this, Alerts, DefaultAlerts).Concat(ConfigFile.ReadLines(this, Personal, "# Path of an object;text;color RRGGBB\n")))
         {
             string[] parts = line.Split(';', 3, StringSplitOptions.TrimEntries);
-            if (parts.Length < 2) LogError($"\"{line}\" is not path;text;color");
+            if (parts.Length < 2) LogError($"\"{line}\" 不是 path;text;color 格式");
             else _config[parts[0]] = (parts[1], parts.Length == 3 && ConfigFile.TryColor(parts[2], out uint color) ? color : null);
         }
         _paths = null;
@@ -143,16 +168,17 @@ internal sealed class PreloadAlert : BaseSettingsPlugin<PreloadAlertSettings>
             {
                 string setting = "EssenceOf" + name;
                 PreloadRule? rule = PreloadRules.All.FirstOrDefault(r => r.Setting == setting);
-                alerts[rule?.Text ?? $"Essence of {name}"] = rule is null ? Settings.DefaultTextColor : Settings.EssenceColors[setting];
+                alerts[rule?.Text ?? EssenceLabel(name)] = rule is null ? Settings.DefaultTextColor : Settings.EssenceColors[setting];
             }
-            if (!alerts.Keys.Any(t => t.StartsWith("Essence of", StringComparison.Ordinal)) && _loaded.Any(p => p.EndsWith("Monolith", StringComparison.Ordinal)))
+            // Rule texts are localized; every essence line contains “精华”.
+            if (!alerts.Keys.Any(t => t.Contains("精华", StringComparison.Ordinal)) && _loaded.Any(p => p.EndsWith("Monolith", StringComparison.Ordinal)))
             {
-                alerts["Remnant of Corruption"] = Settings.RemnantOfCorruption;
+                alerts["腐化残余"] = Settings.RemnantOfCorruption;
             }
         }
         bool corrupted = Settings.CorruptedArea && data is { Corrupted: true };
         GameController.AreaColorName = corrupted && Settings.CorruptedTitle ? Settings.CorruptedAreaColor.Value : null;
-        if (corrupted && !Settings.CorruptedTitle) alerts["Corrupted Area"] = Settings.CorruptedAreaColor;
+        if (corrupted && !Settings.CorruptedTitle) alerts["腐化区域"] = Settings.CorruptedAreaColor;
         _lines = [.. alerts.OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => (a.Key, a.Value))];
     }
 
@@ -165,7 +191,7 @@ internal sealed class PreloadAlert : BaseSettingsPlugin<PreloadAlertSettings>
         }
         if (Settings.Bestiary && path.Contains("/LeagueBestiary/", StringComparison.Ordinal) && path.StartsWith("Metadata/Monsters/", StringComparison.Ordinal))
         {
-            alerts["Bestiary"] = Settings.BestiaryColor;
+            alerts["猎魔"] = Settings.BestiaryColor;
             return;
         }
         if (Match(path) is { } rule)
@@ -182,14 +208,22 @@ internal sealed class PreloadAlert : BaseSettingsPlugin<PreloadAlertSettings>
         }
         else if (Settings.PerandusBoxes && path.StartsWith("Metadata/Chests/PerandusChests", StringComparison.Ordinal))
         {
-            alerts["Unknown Perandus Chest"] = Settings.PerandusColors["PerandusChestStandard"];
+            alerts["未知普兰德斯宝箱"] = Settings.PerandusColors["PerandusChestStandard"];
         }
         else if (Settings.Exiles && path.StartsWith("Metadata/Monsters/Exiles/Exile", StringComparison.Ordinal)
             && GameController.Game.DatTables.FindRowById("MonsterVarieties", path)?.GetString("Name") is { Length: > 0 } name)
         {
-            alerts[$"Exile {name}"] = Settings.DefaultTextColor;
+            alerts[$"流放者 {name}"] = Settings.DefaultTextColor;
         }
     }
+
+    /// <summary>Server essence ids that are not in the 24 default preload rules.</summary>
+    internal static string EssenceLabel(string name) => name switch
+    {
+        "Desolation" => "哀恸精华",
+        "NotEssence" => "非精华",
+        _ => "未识别的精华",
+    };
 
     /// <summary>The rule for a metadata path; of several the longest ("StrongboxDivination" is not a "Strongbox").</summary>
     internal static PreloadRule? Match(string path) => path.StartsWith(Meta, StringComparison.Ordinal)
@@ -221,7 +255,7 @@ internal sealed class PreloadAlert : BaseSettingsPlugin<PreloadAlertSettings>
             // Without the server's list only for a moment: what is seen on the way comes in time.
             const long LoadingMs = 3000;
             bool loading = (!area.IsHideout || Settings.ShowInHideout) && GameController.Server.Preload?.AreaId != area.AreaId && Environment.TickCount64 - _entered < LoadingMs;
-            if (loading) Hud.DrawLines(Graphics, GameController.LeftPanel, Settings.BackgroundColor, Graphics.Scale(Settings.TextSize), ("Loading...", OverlayColors.Rgba(255, 165, 0)));
+            if (loading) Hud.DrawLines(Graphics, GameController.LeftPanel, Settings.BackgroundColor, Graphics.Scale(Settings.TextSize), ("加载中…", OverlayColors.Rgba(255, 165, 0)));
             return;
         }
         Hud.DrawLines(Graphics, GameController.LeftPanel, Settings.BackgroundColor, Graphics.Scale(Settings.TextSize), [.. _lines]);
@@ -229,7 +263,7 @@ internal sealed class PreloadAlert : BaseSettingsPlugin<PreloadAlertSettings>
 
     void DrawAll()
     {
-        if (Graphics.BeginWindow("Preloads", ref _showAll, 600f, 500f))
+        if (Graphics.BeginWindow("预加载列表", ref _showAll, 600f, 500f))
         {
             IOverlayDraw ui = Graphics.LowLevel;
             foreach (var group in _loaded.GroupBy(Group))
@@ -239,23 +273,23 @@ internal sealed class PreloadAlert : BaseSettingsPlugin<PreloadAlertSettings>
                 ui.EndTreeNode();
             }
             ui.Separator();
-            ui.BeginTreeNode("DrawAlerts");
+            ui.BeginTreeNode("绘制提示");
             foreach (var (text, color) in _lines) ui.TextColored(color, text);
             ui.EndTreeNode();
-            if (ui.Button("Close")) _showAll = false;
+            if (ui.Button("关闭")) _showAll = false;
         }
         Graphics.EndWindow();
     }
 
     /// <summary>"Metadata/Chests/X/Y" to "Metadata/Chests".</summary>
-    static string Group(string path) => string.Join('/', path.Split('/').SkipLast(1).Take(2)) is { Length: > 0 } group ? group : "Unknown";
+    static string Group(string path) => string.Join('/', path.Split('/').SkipLast(1).Take(2)) is { Length: > 0 } group ? group : "未知";
 
     public override void DrawSettings()
     {
         IOverlayDraw ui = Graphics.LowLevel;
-        if (ui.Button("Dump preloads")) Dump(_loaded);
-        if (ui.Button("Dump grouped preloads")) Dump(_loaded.GroupBy(Group).SelectMany(g => g.Select(p => "    " + p).Prepend(g.Key)));
-        if (ui.Button("Show all preloads")) _showAll = true;
+        if (ui.Button("导出预加载")) Dump(_loaded);
+        if (ui.Button("导出分组预加载")) Dump(_loaded.GroupBy(Group).SelectMany(g => g.Select(p => "    " + p).Prepend(g.Key)));
+        if (ui.Button("显示全部预加载")) _showAll = true;
         base.DrawSettings();
     }
 
@@ -264,6 +298,6 @@ internal sealed class PreloadAlert : BaseSettingsPlugin<PreloadAlertSettings>
         string folder = Path.Combine(DirectoryFullName, DumpFolder), file = Path.Combine(folder, $"{GameController.Area?.AreaId ?? "area"} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.txt");
         Directory.CreateDirectory(folder);
         File.WriteAllLines(file, lines);
-        LogMessage($"written: {file}");
+        LogMessage($"已写入：{file}");
     }
 }

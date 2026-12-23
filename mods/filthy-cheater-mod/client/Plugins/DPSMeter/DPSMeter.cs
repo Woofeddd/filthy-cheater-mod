@@ -5,16 +5,23 @@ namespace FilthyCheater.Client;
 
 internal sealed class DpsMeterSettings : ISettings
 {
+    [Menu("在城镇中显示")]
     public ToggleNode ShowInTown { get; set; } = new(false);
+    [Menu("DPS 文字颜色")]
     public ColorNode DpsFontColor { get; set; } = new(220, 190, 130);
+    [Menu("峰值文字颜色")]
     public ColorNode PeakFontColor { get; set; } = new(220, 190, 130);
+    [Menu("背景颜色")]
     public ColorNode BackgroundColor { get; set; } = new(0, 0, 0);
+    [Menu("清除统计")]
     public ButtonNode ClearNode { get; set; } = new();
-    [Menu("Show AOE")]
+    [Menu("显示总计")]
     public ToggleNode ShowAOE { get; set; } = new(true);
+    [Menu("显示当前击中伤害")]
     public ToggleNode ShowCurrentHitDamage { get; set; } = new(true);
-    [Menu("Has Culling Strike", "On: the life an enemy had left when it died does not count as damage.")]
+    [Menu("拥有终结效果", "开启：敌人死亡时剩余的生命不计入伤害。")]
     public ToggleNode HasCullingStrike { get; set; } = new(false);
+    [Menu("更新间隔（毫秒）")]
     public RangeNode<int> UpdateTime { get; set; } = new(100, 50, 2000);
     public ToggleNode Enable { get; set; } = new(false);
 }
@@ -28,7 +35,8 @@ internal sealed class DPSMeter : BaseSettingsPlugin<DpsMeterSettings>
 
     public DPSMeter()
     {
-        Description = "Left of the minimap: life the enemies lose, minions' damage included.";
+        Name = "DPS 统计";
+        Description = "小地图左侧：显示敌人损失的生命，包含召唤生物的伤害。";
         Order = -20;
     }
 
@@ -80,14 +88,14 @@ internal sealed class DPSMeter : BaseSettingsPlugin<DpsMeterSettings>
         var lines = new List<(string Name, long Value, uint Color)>();
         if (Settings.ShowCurrentHitDamage)
         {
-            if (Settings.ShowAOE) lines.Add(("aoe hit", _memory.HitAll, Settings.DpsFontColor));
-            lines.Add(("hit", _memory.HitSingle, Settings.DpsFontColor));
+            if (Settings.ShowAOE) lines.Add(("总计击中", _memory.HitAll, Settings.DpsFontColor));
+            lines.Add(("击中", _memory.HitSingle, Settings.DpsFontColor));
         }
-        if (Settings.ShowAOE) lines.Add(("aoe dps", _memory.DpsAll, Settings.PeakFontColor));
-        lines.Add(("dps", _memory.DpsSingle, Settings.PeakFontColor));
-        if (Settings.ShowAOE) lines.Add(("max aoe dps", _memory.MaxAll, Settings.PeakFontColor));
-        lines.Add(("max dps", _memory.MaxSingle, Settings.PeakFontColor));
-        lines.Add(("hp", _around, Settings.PeakFontColor));
+        if (Settings.ShowAOE) lines.Add(("总计 DPS", _memory.DpsAll, Settings.PeakFontColor));
+        lines.Add(("DPS", _memory.DpsSingle, Settings.PeakFontColor));
+        if (Settings.ShowAOE) lines.Add(("最高总计 DPS", _memory.MaxAll, Settings.PeakFontColor));
+        lines.Add(("最高 DPS", _memory.MaxSingle, Settings.PeakFontColor));
+        lines.Add(("总生命", _around, Settings.PeakFontColor));
 
         Vector2 at = GameController.LeftPanel.StartDrawPoint, size = Graphics.MeasureText("1234567890 max aoe dps");
         float height = size.Y * lines.Count + 6f;

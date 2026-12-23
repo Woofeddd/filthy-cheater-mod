@@ -7,45 +7,45 @@ namespace FilthyCheater.Client;
 internal sealed class EliteBarSettings : ISettings
 {
     public ToggleNode Enable { get; set; } = new(false);
-    [Menu("Space between bar")]
+    [Menu("生命条间距")]
     public RangeNode<int> Space { get; set; } = new(20, -100, 100);
     [Menu("X")]
     public RangeNode<int> X { get; set; } = new(60, 0, 3000);
     [Menu("Y")]
     public RangeNode<int> Y { get; set; } = new(100, 0, 3000);
-    [Menu("Width")]
+    [Menu("宽度")]
     public RangeNode<int> Width { get; set; } = new(100, 1, 1000);
-    [Menu("Height")]
+    [Menu("高度")]
     public RangeNode<int> Height { get; set; } = new(20, 1, 200);
-    [Menu("Border color")]
+    [Menu("边框颜色")]
     public ColorNode BorderColor { get; set; } = new(0, 0, 0);
-    [Menu("Refresh")]
+    [Menu("刷新")]
     public ButtonNode RefreshEntities { get; set; } = new();
-    [Menu("Offset X for text")]
+    [Menu("文字 X 偏移")]
     public RangeNode<int> StartTextX { get; set; } = new(0, -50, 350);
-    [Menu("Offset Y for text")]
+    [Menu("文字 Y 偏移")]
     public RangeNode<int> StartTextY { get; set; } = new(0, -50, 350);
-    [Menu("Normal monster color")]
+    [Menu("普通怪物颜色")]
     public ColorNode NormalMonster { get; set; } = new(255, 0, 0);
-    [Menu("Magic monster color")]
+    [Menu("魔法怪物颜色")]
     public ColorNode MagicMonster { get; set; } = new(0, 0, 205);
-    [Menu("Rare monster color")]
+    [Menu("稀有怪物颜色")]
     public ColorNode RareMonster { get; set; } = new(255, 255, 0);
-    [Menu("Unique monster color")]
+    [Menu("传奇怪物颜色")]
     public ColorNode UniqueMonster { get; set; } = new(255, 165, 0);
-    [Menu("Show normal monster")]
+    [Menu("显示普通怪物")]
     public ToggleNode ShowWhite { get; set; } = new(false);
-    [Menu("Show magic monster")]
+    [Menu("显示魔法怪物")]
     public ToggleNode ShowMagic { get; set; } = new(false);
-    [Menu("Show rare monster")]
+    [Menu("显示稀有怪物")]
     public ToggleNode ShowRare { get; set; } = new(true);
-    [Menu("Show unique monster")]
+    [Menu("显示传奇怪物")]
     public ToggleNode ShowUnique { get; set; } = new(true);
-    [Menu("Text Color")]
+    [Menu("文字颜色")]
     public ColorNode TextColor { get; set; } = new(255, 255, 255);
-    [Menu("Use imgui for draw", "The bars as ImGui progress bars.")]
+    [Menu("使用 ImGui 绘制", "以 ImGui 进度条绘制生命条。")]
     public ToggleNode UseImguiForDraw { get; set; } = new(false);
-    [Menu("BG for imgui")]
+    [Menu("ImGui 背景颜色")]
     public ColorNode ImguiDrawBg { get; set; } = new(0, 0, 0);
 }
 
@@ -57,7 +57,11 @@ internal sealed class EliteBar : BaseSettingsPlugin<EliteBarSettings>
     readonly SortedDictionary<uint, (string Name, long Life, float Percent, uint Color, float X, float Y, float Distance)> _bars = [];
     uint _version;
 
-    public EliteBar() => Description = "Life, direction and distance (in cells) of the rare and unique enemies around, at X / Y.";
+    public EliteBar()
+    {
+        Name = "精英列表";
+        Description = "在 X / Y 处以生命条、方向和距离（格）显示周围的稀有与传奇敌人。";
+    }
 
     public override void OnLoad() => Settings.RefreshEntities.OnPressed += () => _version = 0;
 

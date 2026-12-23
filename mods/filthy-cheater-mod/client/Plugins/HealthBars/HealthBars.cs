@@ -5,69 +5,84 @@ namespace FilthyCheater.Client;
 
 internal sealed class HealthBarsSettings : ISettings
 {
-    [Menu("Show In Town")]
+    [Menu("在城镇中显示")]
     public ToggleNode ShowInTown { get; set; } = new(false);
-    [Menu("Show ES")]
+    [Menu("显示能量护盾")]
     public ToggleNode ShowES { get; set; } = new(true);
-    [Menu("Show Enemies")]
+    [Menu("显示敌人")]
     public ToggleNode ShowEnemies { get; set; } = new(true);
-    [Menu("Players", 1)]
+    [Menu("玩家", 1)]
     public UnitSettings Players { get; set; } = new(new ColorNode(0, 128, 0), new ColorNode(0, 0, 0, 0));
-    [Menu("Minions", 2)]
+    [Menu("召唤生物", 2)]
     public UnitSettings Minions { get; set; } = new(new ColorNode(144, 238, 144), new ColorNode(0, 0, 0, 0));
-    [Menu("Normal enemy", 3)]
+    [Menu("普通敌人", 3)]
     public UnitSettings NormalEnemy { get; set; } = new(new ColorNode(255, 0, 0), new ColorNode(0, 0, 0, 0));
-    [Menu("Magic enemy", 4)]
+    [Menu("魔法敌人", 4)]
     public UnitSettings MagicEnemy { get; set; } = new(new ColorNode(255, 0, 0), new ColorNode(136, 136, 255));
-    [Menu("Rare enemy", 5)]
+    [Menu("稀有敌人", 5)]
     public UnitSettings RareEnemy { get; set; } = new(new ColorNode(255, 0, 0), new ColorNode(255, 255, 119));
-    [Menu("Unique enemy", 6)]
+    [Menu("传奇敌人", 6)]
     public UnitSettings UniqueEnemy { get; set; } = new(new ColorNode(255, 0, 0), new ColorNode(255, 165, 0));
-    [Menu("Show Debuff Panel", "Bleeding, corrupted blood, poison, freeze, chill, ignite, shock and slows with their stacks, over the bar.")]
+    [Menu("显示减益面板", "在生命条上方显示流血、腐化之血、中毒、冰冻、冰缓、点燃、感电和减速及其层数。")]
     public ToggleNode ShowDebuffPanel { get; set; } = new(false);
-    [Menu("Size debuff icon")]
+    [Menu("减益图标大小")]
     public RangeNode<int> DebuffPanelIconSize { get; set; } = new(20, 15, 40);
     [Menu("Z")]
     public RangeNode<int> GlobalZ { get; set; } = new(-100, -300, 300);
-    [Menu("Player Z")]
+    [Menu("玩家 Z")]
     public RangeNode<int> PlayerZ { get; set; } = new(-100, -300, 300);
-    [Menu("Hide Over UI")]
+    [Menu("被界面遮挡时隐藏")]
     public ToggleNode HideOverUi { get; set; } = new(true);
-    [Menu("Using ImGui for render", "Off: with textures/healthbar.png, if you put it there.")]
+    [Menu("使用 ImGui 渲染", "关闭：使用 textures/healthbar.png（若你放置了该文件）。")]
     public ToggleNode ImGuiRender { get; set; } = new(false);
+    [Menu("绘制距离上限")]
     public RangeNode<int> LimitDrawDistance { get; set; } = new(133, 0, 1000);
-    [Menu("Rounding")]
+    [Menu("圆角半径")]
     public RangeNode<float> Rounding { get; set; } = new(0f, 0f, 64f);
+    [Menu("仅生命低于（%）时显示召唤生物")]
     public RangeNode<int> ShowMinionOnlyBelowHp { get; set; } = new(50, 1, 100);
+    [Menu("显示自身生命条")]
     public ToggleNode SelfHealthBarShow { get; set; } = new(true);
     public ToggleNode Enable { get; set; } = new(false);
 }
 
 internal sealed class UnitSettings(ColorNode color, ColorNode outline) : ISettings
 {
-    [Menu("Enable")]
+    [Menu("启用")]
     public ToggleNode Enable { get; set; } = new(true);
+    [Menu("宽度")]
     public RangeNode<float> Width { get; set; } = new(100f, 20f, 250f);
+    [Menu("高度")]
     public RangeNode<float> Height { get; set; } = new(20f, 5f, 150f);
+    [Menu("颜色")]
     public ColorNode Color { get; set; } = color;
+    [Menu("轮廓颜色")]
     public ColorNode Outline { get; set; } = outline;
+    [Menu("背景颜色")]
     public ColorNode BackGround { get; set; } = new(0, 0, 0);
+    [Menu("低于 10% 时的颜色")]
     public ColorNode Under10Percent { get; set; } = new(255, 255, 255);
+    [Menu("百分比文字颜色")]
     public ColorNode PercentTextColor { get; set; } = new(255, 255, 255);
+    [Menu("生命值文字颜色")]
     public ColorNode HealthTextColor { get; set; } = new(255, 255, 255);
+    [Menu("低于 10% 时的生命文字颜色")]
     public ColorNode HealthTextColorUnder10Percent { get; set; } = new(255, 0, 255);
+    [Menu("显示百分比")]
     public ToggleNode ShowPercents { get; set; } = new(false);
+    [Menu("显示生命值")]
     public ToggleNode ShowHealthText { get; set; } = new(false);
+    [Menu("文字大小")]
     public RangeNode<int> TextSize { get; set; } = new(15, 10, 50);
-    [Menu("Floating Combat Text")]
+    [Menu("浮动战斗文字")]
     public ToggleNode ShowFloatingCombatDamage { get; set; } = new(false);
-    [Menu("Damage Color")]
+    [Menu("伤害颜色")]
     public ColorNode FloatingCombatDamageColor { get; set; } = new(255, 255, 0);
-    [Menu("Heal Color")]
+    [Menu("治疗颜色")]
     public ColorNode FloatingCombatHealColor { get; set; } = new(0, 255, 0);
-    [Menu("Text Size")]
+    [Menu("文字大小")]
     public RangeNode<int> FloatingCombatTextSize { get; set; } = new(15, 10, 30);
-    [Menu("Number of Lines")]
+    [Menu("行数")]
     public RangeNode<int> FloatingCombatStackSize { get; set; } = new(1, 1, 10);
 }
 
@@ -87,9 +102,9 @@ internal sealed class HealthBars : BaseSettingsPlugin<HealthBarsSettings>
     // First match wins; the ids are the game's.
     static readonly (string Part, string Letter, uint Color)[] Debuffs =
     [
-        ("corrupted_blood", "C", OverlayColors.Rgba(190, 0, 60)), ("bleeding", "B", OverlayColors.Rgba(160, 0, 0)), ("poison", "P", OverlayColors.Rgba(60, 150, 40)),
-        ("frozen", "F", OverlayColors.Rgba(90, 170, 255)), ("chilled", "c", OverlayColors.Rgba(60, 110, 190)), ("ignited", "I", OverlayColors.Rgba(230, 110, 0)),
-        ("shocked", "S", OverlayColors.Rgba(200, 190, 40)), ("slow", "s", OverlayColors.Rgba(120, 90, 150)), ("curse", "x", OverlayColors.Rgba(130, 60, 160)),
+        ("corrupted_blood", "腐", OverlayColors.Rgba(190, 0, 60)), ("bleeding", "血", OverlayColors.Rgba(160, 0, 0)), ("poison", "毒", OverlayColors.Rgba(60, 150, 40)),
+        ("frozen", "冻", OverlayColors.Rgba(90, 170, 255)), ("chilled", "缓", OverlayColors.Rgba(60, 110, 190)), ("ignited", "燃", OverlayColors.Rgba(230, 110, 0)),
+        ("shocked", "电", OverlayColors.Rgba(200, 190, 40)), ("slow", "慢", OverlayColors.Rgba(120, 90, 150)), ("curse", "咒", OverlayColors.Rgba(130, 60, 160)),
     ];
 
     sealed class Floating
@@ -103,7 +118,11 @@ internal sealed class HealthBars : BaseSettingsPlugin<HealthBarsSettings>
     readonly List<(Vector2 Min, Vector2 Max)> _covered = [];
     Vector2 _own;
 
-    public HealthBars() => Description = "Life bars over players, minions and enemies.";
+    public HealthBars()
+    {
+        Name = "生命条";
+        Description = "在玩家、召唤生物和敌人上方显示生命条。";
+    }
 
     public override void AreaChange(AreaInfo area)
     {

@@ -17,11 +17,12 @@ public sealed class CheaterClient : IClientMod
     PerformanceWindow _performance = null!;
     ThemeEditor _themes = null!;
     Fonts _fonts = null!;
-    readonly DebugInformation _entities = new("Entities", "Reading the entity list."), _coroutines = new("Coroutines", "Every coroutine's step."),
-        _ticks = new("Plugins tick", "Tick of every plugin, one after the other.");
+    readonly DebugInformation _entities = new("实体", "读取实体列表。"), _coroutines = new("协程", "每个协程的步骤。"),
+        _ticks = new("插件 Tick", "依次执行各插件的 Tick。");
     double _frameMs;
     IDisposable? _first, _last;
-    long _nextEntities, _nextHousekeeping;
+    long _nextEntities, _nextHousekeeping, _nextConsumerCheck;
+    bool _entityConsumersWanted;
     (string, uint) _lastArea;
     bool _coreDirty, _capturing, _areaChanged = true;
 
@@ -31,9 +32,9 @@ public sealed class CheaterClient : IClientMod
         DebugWindow.Logger = context.Logger;
         _container = new SettingsContainer(Path.Combine(context.ModDataDirectory, "config"));
         ReadProfiles();
-        _fonts = new Fonts(context.Game.Overlay, Path.Combine(context.ModDataDirectory, "fonts"), _settings);
-        _fonts.ReadList();
         _themes = new ThemeEditor(_container.ConfigDirectory, _settings);
+        _fonts = new Fonts(context.Game.Overlay, Path.Combine(context.ModDataDirectory, "fonts"), _settings, _themes);
+        _fonts.ReadList();
         _container.Load(_settings);
         _container.Profile = _settings.Profiles;
         _game = new GameController(context, _container, _settings);
@@ -113,13 +114,35 @@ public sealed class CheaterClient : IClientMod
             _game.EntityListWrapper.Clear();
             _game.Server.AreaChange();
             _game.AreaColorName = null;
-            if (_settings.DebugLog) DebugWindow.LogMsg($"Area {area.AreaName} ({area.AreaId}), level {area.AreaLevel}");
+            if (_settings.DebugLog) DebugWindow.LogMsg($"区域 {area.AreaName}（{area.AreaId}），等级 {area.AreaLevel}");
             foreach (PluginWrapper plugin in _plugins.Plugins) plugin.Call("AreaChange", () => plugin.Plugin.AreaChange(area));
         }
-        if (now >= _nextEntities && _plugins.Plugins.Any(p => p.IsEnable))
+        if (now >= _nextEntities)
         {
-            _nextEntities = now + 1000 / _settings.EntitiesUpdate;
-            _entities.TickAction(_game.EntityListWrapper.Update);
+            // The shared snapshot is expensive (a full native read + dictionary copy). Update it only for an
+            // enabled plugin that actually consumes it; e.g. MapHack has its own adaptive World queries and must
+            // not keep the 60 Hz all-entity read alive by itself.
+            // Scanning every plugin is cheap but not free; IconsBuilder's answer also depends on MinimapIcons, so a
+            // short cache is simpler than wiring setting-change notifications. 250 ms changes are invisible to users.
+            if (now >= _nextConsumerCheck)
+            {
+                _nextConsumerCheck = now + 250;
+                bool wanted = false;
+                foreach (PluginWrapper plugin in _plugins.Plugins)
+                {
+                    if (plugin.IsEnable && plugin.Error is null && plugin.Plugin.WantsEntitySnapshots)
+                    {
+                        wanted = true;
+                        break;
+                    }
+                }
+                _entityConsumersWanted = wanted;
+            }
+            if (_entityConsumersWanted)
+            {
+                _nextEntities = now + 1000 / _settings.EntitiesUpdate;
+                _entities.TickAction(_game.EntityListWrapper.Update);
+            }
         }
         _coroutines.TickAction(_game.MainRunner.Update);
         _ticks.TickAction(() => { foreach (PluginWrapper plugin in _plugins.Plugins) plugin.Tick(); });
@@ -141,7 +164,7 @@ public sealed class CheaterClient : IClientMod
                 _fonts.ReadList();
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { DebugWindow.LogError($"Plugin folders: {e.Message}", 1f); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { DebugWindow.LogError($"插件文件夹：{e.Message}", 1f); }
     }
 
     void ForRunning(string what, Action<IPlugin> call)
@@ -168,16 +191,18 @@ public sealed class CheaterClient : IClientMod
         _performance.AllPlugins.Add(_game.PluginMilliseconds);
         _performance.Program.Add(_frameMs + _game.PluginMilliseconds - _ticks.Tick);
         _game.PluginMilliseconds = 0;
-        _fonts.Push(ui);
+        _fonts.Push(ui, panel: false);
         DebugWindow.Draw(ui);
+        ui.PopFont();
         if (_settings.Enable || _settings.ShowDebugWindow)
         {
+            _fonts.Push(ui, panel: true);
             _themes.Push(ui);
             _menu.Draw(ui);
             _performance.Draw(ui);
             _themes.Pop(ui);
+            ui.PopFont();
         }
-        ui.PopFont();
         if (!_settings.Enable) HotkeyNode.Capturing = null;
     }
 
@@ -252,6 +277,6 @@ public sealed class CheaterClient : IClientMod
     {
         _coreDirty = false;
         try { _container.Save(_settings); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { DebugWindow.LogError($"Core settings not saved: {e.Message}"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { DebugWindow.LogError($"核心设置未保存：{e.Message}"); }
     }
 }

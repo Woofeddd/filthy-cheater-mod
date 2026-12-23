@@ -7,13 +7,21 @@ namespace FilthyCheater.Client;
 internal sealed class PassiveSkillTreePlanterSettings : ISettings
 {
     public ToggleNode Enable { get; set; } = new(true);
+    [Menu("已点边框宽度")]
     public RangeNode<int> PickedBorderWidth { get; set; } = new(1, 1, 5);
+    [Menu("未点边框宽度")]
     public RangeNode<int> UnpickedBorderWidth { get; set; } = new(3, 1, 5);
+    [Menu("误点边框宽度")]
     public RangeNode<int> WrongPickedBorderWidth { get; set; } = new(3, 1, 5);
+    [Menu("连线宽度")]
     public RangeNode<int> LineWidth { get; set; } = new(3, 0, 5);
+    [Menu("已点边框颜色")]
     public ColorNode PickedBorderColor { get; set; } = new(128, 128, 128);
+    [Menu("未点边框颜色")]
     public ColorNode UnpickedBorderColor { get; set; } = new(0, 255, 0);
+    [Menu("误点边框颜色")]
     public ColorNode WrongPickedBorderColor { get; set; } = new(255, 0, 0);
+    [Menu("连线颜色")]
     public ColorNode LineColor { get; set; } = new(0, 255, 0, 50);
     [IgnoreMenu]
     public TextNode SelectedURLFile { get; set; } = new();
@@ -22,9 +30,11 @@ internal sealed class PassiveSkillTreePlanterSettings : ISettings
 /// <summary>Shows a planned build on the passive tree: what is missing, what does not belong to it.</summary>
 internal sealed class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillTreePlanterSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     const int LongestInput = 16384; // LECE takes no more
     const string GraphFile = "metadata/passiveskillgraph.psg", Folder = "Builds";
-    static readonly string[] Pages = ["Build Selection", "Build Edit", "Add Build", "Colors", "Sliders"];
+    static readonly string[] Pages = ["选择构筑", "编辑构筑", "添加构筑", "颜色", "滑块"];
     static readonly uint White = OverlayColors.Rgba(255, 255, 255), Green = OverlayColors.Rgba(0, 200, 0), Red = OverlayColors.Rgba(255, 0, 0);
 
     readonly record struct Skill(string Name, float Size, bool OnMainTree);
@@ -40,7 +50,8 @@ internal sealed class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillT
 
     public PassiveSkillTreePlanter()
     {
-        Description = "Shows a build on the passive tree. Takes what Path of Building takes: addresses of trees (pathofexile.com, poeplanner.com, poeskilltree.com, poeurl.com), links of builds (pobb.in, pastebin.com, poe.ninja, maxroll.gg, pob.codes, rentry.co, poedb.tw) and build codes. Nodes of cluster jewels are not shown.";
+        Name = "天赋树规划";
+        Description = "在天赋树上显示一套构筑。支持与 Path of Building 相同的输入：天赋树地址（pathofexile.com、poeplanner.com、poeskilltree.com、poeurl.com）、构筑链接（pobb.in、pastebin.com、poe.ninja、maxroll.gg、pob.codes、rentry.co、poedb.tw）以及构筑代码。星团珠宝的节点不会显示。";
         _picked = new(() => [.. GameController.Game.PassiveTree.GetAllocatedPassives(false, false).AllocatedNodeIds.Select(id => (uint)id)], 250);
     }
 
@@ -64,22 +75,22 @@ internal sealed class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillT
         if (!File.Exists(FileOf(build)))
         {
             Settings.SelectedURLFile.Value = "";
-            LogMessage("Select a build in the settings");
+            LogMessage("请在设置中选择构筑");
             return;
         }
         string[] lines = File.ReadAllLines(FileOf(build));
         Settings.SelectedURLFile.Value = build;
         (_name, _url, _thread) = (build, lines.ElementAtOrDefault(0) ?? "", lines.ElementAtOrDefault(1) ?? "");
         if (PassiveTree.NodesOf(_url) is { } nodes) _build = nodes;
-        else LogError($"no passive tree address in {build}.txt");
+        else LogError($"在 {build}.txt 中没有天赋树地址");
     }
 
     /// <summary>Writes a build's file if its name and address are good.</summary>
     bool Save(string build, string url, string thread, bool overwrite)
     {
-        if (build.Length == 0 || build.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) LogError($"\"{build}\" can't be a file name");
-        else if (!overwrite && File.Exists(FileOf(build))) LogError($"there is a build {build} already");
-        else if (PassiveTree.NodesOf(url) is null) LogError("that is not a link or code Path of Building would take");
+        if (build.Length == 0 || build.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) LogError($"\"{build}\" 不能用作文件名");
+        else if (!overwrite && File.Exists(FileOf(build))) LogError($"名为 {build} 的构筑已存在");
+        else if (PassiveTree.NodesOf(url) is null) LogError("这不是 Path of Building 可接受的链接或代码");
         else
         {
             File.WriteAllLines(FileOf(build), thread.Length > 0 ? [url, thread] : [url]);
@@ -110,7 +121,7 @@ internal sealed class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillT
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < trees.Count; i++)
             {
-                string title = string.Join("", trees[i].Title.Split(Path.GetInvalidFileNameChars())).Trim(), name = $"{build} - {(title.Length > 0 ? title : "Default")}";
+                string title = string.Join("", trees[i].Title.Split(Path.GetInvalidFileNameChars())).Trim(), name = $"{build} - {(title.Length > 0 ? title : "默认")}";
                 if (!names.Add(name)) names.Add(name = $"{name} ({i + 1})");
                 if (Save(name, trees[i].Url, thread, overwrite: false) && trees[i] == active) Done(name);
             }
@@ -128,7 +139,7 @@ internal sealed class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillT
         if (_import is not { Trees.IsCompleted: true } import) return;
         _import = null;
         if (import.Trees.IsCompletedSuccessfully) import.Then(import.Trees.Result);
-        else LogError($"can't load the build: {(import.Trees.Exception?.InnerException is { } e and not OperationCanceledException ? e.Message : "no answer")}");
+        else LogError($"无法加载构筑：{(import.Trees.Exception?.InnerException is { } e and not OperationCanceledException ? e.Message : "无响应")}");
     }
 
     void Rename(string to)
@@ -150,55 +161,55 @@ internal sealed class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillT
         ui.SameLine();
         ui.BeginChild("RightSettings", 0f, 0f, OverlayChildFlags.Borders);
         string selected = Settings.SelectedURLFile;
-        if (_import is not null) ui.Text("Loading the build...");
+        if (_import is not null) ui.Text("正在加载构筑……");
         switch (_page)
         {
             case 0:
-                if (ui.Button("Open Build Folder")) Open(BuildFolder);
+                if (ui.Button("打开构筑文件夹")) Open(BuildFolder);
                 ui.SameLine();
-                if (ui.Button("Reload List")) LoadBuildFiles();
+                if (ui.Button("重新加载列表")) LoadBuildFiles();
                 ui.SameLine();
-                if (ui.Button("Open Forum Thread"))
+                if (ui.Button("打开论坛帖子"))
                 {
                     // The address comes from a text file: only ever a web page, never a program.
                     if (Uri.TryCreate(_thread, UriKind.Absolute, out Uri? thread) && thread.Scheme is "https" or "http") Open(thread.AbsoluteUri);
-                    else LogMessage("This build has no forum link");
+                    else LogMessage("此构筑没有论坛链接");
                 }
                 int index = Array.IndexOf(_files, selected);
                 ui.SetNextItemWidth(250f);
-                if (ui.Combo("Build Files", ref index, _files) && index >= 0) Select(_files[index]);
+                if (ui.Combo("构筑文件", ref index, _files) && index >= 0) Select(_files[index]);
                 break;
             case 1 when selected.Length > 0:
                 ui.InputText("##RenameLabel", ref _name, null, 128);
                 ui.SameLine();
-                if (ui.Button("Rename Build")) Rename(_name.Trim());
+                if (ui.Button("重命名构筑")) Rename(_name.Trim());
                 ui.InputText("##ChangeURL", ref _url, null, LongestInput);
                 ui.SameLine();
-                if (ui.Button("Change URL") && _import is null) Import(selected, _url.Trim(), _thread, overwrite: true);
+                if (ui.Button("更改链接") && _import is null) Import(selected, _url.Trim(), _thread, overwrite: true);
                 ui.InputText("##ChangeThreadURL", ref _thread, null, 1024);
                 ui.SameLine();
-                if (ui.Button("Change Thread URL") && Save(selected, _url, _thread.Trim(), overwrite: true)) Select(selected);
+                if (ui.Button("更改帖子链接") && Save(selected, _url, _thread.Trim(), overwrite: true)) Select(selected);
                 break;
             case 1:
-                ui.Text("No Build Selected");
+                ui.Text("未选择构筑");
                 break;
             case 2:
-                ui.InputText("Build Name", ref _newName, null, 128);
-                ui.InputText("Build URL", ref _newUrl, null, LongestInput);
-                ui.InputText("Build Thread URL", ref _newThread, null, 1024);
-                if (ui.Button("Create Build") && _import is null) Import(_newName.Trim(), _newUrl.Trim(), _newThread.Trim(), overwrite: false);
+                ui.InputText("构筑名称", ref _newName, null, 128);
+                ui.InputText("构筑链接", ref _newUrl, null, LongestInput);
+                ui.InputText("构筑帖子链接", ref _newThread, null, 1024);
+                if (ui.Button("创建构筑") && _import is null) Import(_newName.Trim(), _newUrl.Trim(), _newThread.Trim(), overwrite: false);
                 break;
             case 3:
-                Settings.PickedBorderColor.Draw(ui, "Border Color");
-                Settings.UnpickedBorderColor.Draw(ui, "Unpicked Border Color");
-                Settings.WrongPickedBorderColor.Draw(ui, "Wrong picked Border Color");
-                Settings.LineColor.Draw(ui, "Line Color");
+                Settings.PickedBorderColor.Draw(ui, "边框颜色");
+                Settings.UnpickedBorderColor.Draw(ui, "未点亮边框颜色");
+                Settings.WrongPickedBorderColor.Draw(ui, "误点边框颜色");
+                Settings.LineColor.Draw(ui, "连线颜色");
                 break;
             default:
-                Settings.PickedBorderWidth.Draw(ui, "Picked Border Width");
-                Settings.UnpickedBorderWidth.Draw(ui, "Unpicked Border Width");
-                Settings.WrongPickedBorderWidth.Draw(ui, "WrongPicked Border Width");
-                Settings.LineWidth.Draw(ui, "Line Width");
+                Settings.PickedBorderWidth.Draw(ui, "已点亮边框宽度");
+                Settings.UnpickedBorderWidth.Draw(ui, "未点亮边框宽度");
+                Settings.WrongPickedBorderWidth.Draw(ui, "误点边框宽度");
+                Settings.LineWidth.Draw(ui, "连线宽度");
                 break;
         }
         ui.EndChild();
@@ -207,7 +218,7 @@ internal sealed class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillT
     void Open(string target)
     {
         try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose(); }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or FileNotFoundException) { LogError($"can't open {target}: {e.Message}"); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or FileNotFoundException) { LogError($"无法打开 {target}：{e.Message}"); }
     }
 
     public override void Render()
@@ -229,9 +240,9 @@ internal sealed class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillT
         }
         float scale = Graphics.Scale(15);
         var at = new Vector2(50f, 300f);
-        Graphics.DrawText($"Total Tree Nodes: {_build.Count}", at, White, scale);
-        Graphics.DrawText($"Picked Nodes: {_build.Count(picked.Contains)}", at + new Vector2(0f, 20f), Green, scale);
-        Graphics.DrawText($"Wrong Picked Nodes: {wrong.Count}", at + new Vector2(0f, 40f), Red, scale);
+        Graphics.DrawText($"天赋树总节点：{_build.Count}", at, White, scale);
+        Graphics.DrawText($"已点亮节点：{_build.Count(picked.Contains)}", at + new Vector2(0f, 20f), Green, scale);
+        Graphics.DrawText($"误点节点：{wrong.Count}", at + new Vector2(0f, 40f), Red, scale);
         if (fit is null) DrawList(picked, wrong);
     }
 
@@ -240,7 +251,7 @@ internal sealed class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillT
         if (_tree.Count > 0) return true;
         if (GameController.Game.DatTables.GetTable("PassiveSkills")?.Rows is not { Count: > 0 } rows || GameController.Game.Files.ReadAllBytes(GraphFile) is not { Length: > 0 } file)
         {
-            LogError("can't read the passive tree from the game's files");
+            LogError("无法从游戏文件中读取天赋树");
             _build = [];
             return false;
         }
@@ -279,11 +290,11 @@ internal sealed class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillT
     {
         IOverlayDraw ui = Graphics.LowLevel;
         bool open = true;
-        if (Graphics.BeginWindow("Passive tree###PassiveSkillTreePlanter", ref open, 320f, 420f))
+        if (Graphics.BeginWindow("天赋树###PassiveSkillTreePlanter", ref open, 320f, 420f))
         {
-            ui.TextWrapped("Could not find the nodes on the screen. Click a name: the tree's search marks it.");
-            Names("Missing", _build.Where(id => !picked.Contains(id)));
-            Names("Wrong", wrong);
+            ui.TextWrapped("无法在屏幕上找到天赋节点。点击名称，天赋树的搜索会标记它。");
+            Names("缺少", _build.Where(id => !picked.Contains(id)));
+            Names("误点", wrong);
         }
         Graphics.EndWindow();
         if (!open) _build = [];

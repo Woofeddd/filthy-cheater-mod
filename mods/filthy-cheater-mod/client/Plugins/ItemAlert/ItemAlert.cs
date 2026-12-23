@@ -6,28 +6,35 @@ namespace FilthyCheater.Client;
 
 internal sealed class ItemAlertSettings : ISettings
 {
-    [Menu("Alternative", "On: the filter file below, every item it shows is a hit. Off, or without a file: the filter that is active in the game, and only what has a sound, a map icon or a beam in it.")]
+    [Menu("替代过滤器", "开启：使用下方的过滤器文件，它显示的每个物品都算命中。关闭或没有文件：使用游戏当前生效的过滤器，只显示带提示音、地图图标或光柱的物品。")]
     public ToggleNode Alternative { get; set; } = new(true);
-    [Menu("File Path", "A .filter file: a full path, or one in the plugins' folder.")]
+    [Menu("文件路径", "一个 .filter 文件：完整路径，或插件文件夹内的相对路径。")]
     public TextNode FilePath { get; set; } = new("config/my.filter");
+    [Menu("在地图上显示物品")]
     public ToggleNode ShowItemOnMap { get; set; } = new(true);
+    [Menu("显示文字")]
     public ToggleNode ShowText { get; set; } = new(true);
+    [Menu("显示边框")]
     public ToggleNode WithBorder { get; set; } = new(true);
+    [Menu("播放提示音")]
     public ToggleNode WithSound { get; set; } = new(true);
-    [Menu("Loot Icon", "Size on the map.")]
+    [Menu("战利品图标", "地图上的大小。")]
     public RangeNode<int> LootIcon { get; set; } = new(7, 1, 50);
-    [Menu("Loot Icon Border Color", "On: the icon in the background color of the text.")]
+    [Menu("战利品图标使用边框颜色", "开启：图标使用文字的背景颜色。")]
     public ToggleNode LootIconBorderColor { get; set; } = new(false);
+    [Menu("使用星形图标")]
     public ToggleNode UseDiamond { get; set; } = new(true);
-    [Menu("Hide Others", "Not what is allocated to another player.")]
+    [Menu("隐藏他人的物品", "不显示已分配给其他玩家的物品。")]
     public ToggleNode HideOthers { get; set; } = new(true);
-    [Menu("Dim Other By Percent Toggle")]
+    [Menu("按百分比淡化他人物品")]
     public ToggleNode DimOtherByPercentToggle { get; set; } = new(true);
+    [Menu("其他玩家物品淡化百分比")]
     public RangeNode<int> DimOtherByPercent { get; set; } = new(100, 1, 100);
+    [Menu("文字大小")]
     public RangeNode<int> TextSize { get; set; } = new(16, 10, 50);
-    [Menu("Item Alert Update Time", "Milliseconds between two rounds.")]
+    [Menu("物品提示更新间隔", "两轮之间的毫秒数。")]
     public RangeNode<int> ItemAlertUpdateTime { get; set; } = new(50, 10, 1000);
-    [Menu("Item Alert Limit Work", "New items per round.")]
+    [Menu("物品提示每轮上限", "每轮处理的新物品数量。")]
     public RangeNode<int> ItemAlertLimitWork { get; set; } = new(250, 10, 1000);
     public ToggleNode Enable { get; set; } = new(true);
 }
@@ -65,7 +72,8 @@ internal sealed class ItemAlert : BaseSettingsPlugin<ItemAlertSettings>
     public ItemAlert()
     {
         Order = -30;
-        Description = "Lists the drops your item filter marks: direction, name, icon on the map, sound.";
+        Name = "物品提示";
+        Description = "列出物品过滤器标记的高价值掉落：方向、名称、地图图标、提示音。";
         _largeMap = new(() => MapView.IsLargeMapOpen(GameController), 200);
     }
 
@@ -134,7 +142,7 @@ internal sealed class ItemAlert : BaseSettingsPlugin<ItemAlertSettings>
         if (!own && result.AlertSoundId <= 0 && result.MinimapIconShape < 0 && result.BeamColor < 0) return null;
         ItemDetails? details = GameController.Game.Inventory.GetItemDetails(item.EntityHandle);
         uint usual = GameController.ItemData.ClassOf(item.MetadataPath).Contains("Currency") ? CurrencyColor : Hud.RarityColor(item.Rarity);
-        return new AlertDrawStyle(details?.Quality > 0 ? $"Superior {item.BaseName}" : item.BaseName, Color(result.TextRgba, usual), Color(result.BorderRgba, Hud.White),
+        return new AlertDrawStyle(details?.Quality > 0 ? $"精良的{item.BaseName}" : item.BaseName, Color(result.TextRgba, usual), Color(result.BorderRgba, Hud.White),
             Color(result.BackgroundRgba, DefaultBackground), BadgeOf(details?.Sockets));
 
         static uint Color(uint rgba, uint without) => rgba == 0 ? without : BinaryPrimitives.ReverseEndianness(rgba);

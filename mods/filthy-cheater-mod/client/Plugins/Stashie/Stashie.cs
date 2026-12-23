@@ -7,25 +7,25 @@ namespace FilthyCheater.Client;
 
 internal sealed class StashieSettings : ISettings
 {
-    [Menu("Settings", 500)]
+    [Menu("设置", 500)]
     public EmptyNode Settings { get; set; } = new();
-    [Menu("Require Hotkey", "Off: drops the items as soon as you open the stash.", -1, 500)]
+    [Menu("需要快捷键", "关闭：打开仓库后立即存入物品。", -1, 500)]
     public ToggleNode RequireHotkey { get; set; } = new(true);
-    [Menu("Hotkey", -1, 500)]
+    [Menu("快捷键", -1, 500)]
     public HotkeyNode DropHotkey { get; set; } = new("F3");
-    [Menu("Use Arrow", "Goes to a tab with the left and right arrow keys. Off, or where that fails: at once.", -1, 500)]
+    [Menu("使用方向键", "用左右方向键切换仓库页。关闭，或切换失败时：立即切换。", -1, 500)]
     public ToggleNode UseArrow { get; set; } = new(true);
-    [Menu("Extra Delay", "Is it going too fast? Then add a delay (in ms).", -1, 500)]
+    [Menu("额外延迟", "觉得太快了？那就增加延迟（毫秒）。", -1, 500)]
     public RangeNode<int> ExtraDelay { get; set; } = new(0, 0, 2000);
-    [Menu("When done, go to tab.", "After all items are in their tabs.", -1, 500)]
+    [Menu("完成后前往仓库页", "所有物品都放入对应仓库页之后。", -1, 500)]
     public ToggleNode VisitTabWhenDone { get; set; } = new(false);
-    [Menu("tab (index)", -1, 500)]
+    [Menu("仓库页（序号）", -1, 500)]
     public RangeNode<int> TabToVisitWhenDone { get; set; } = new(0, 0, 40);
-    [Menu("Mouse Steps", "Frames from one item to the next. 0: at once.", -1, 500)]
+    [Menu("鼠标移动步数", "从一个物品移到下一个物品所用的帧数。0：立即。", -1, 500)]
     public RangeNode<int> MouseSpeed { get; set; } = new(0, 0, 50);
-    [Menu("Refill Currency", 600)]
+    [Menu("补充通货", 600)]
     public ToggleNode RefillCurrency { get; set; } = new(false);
-    [Menu("Allow Have More", "Off: what lies elsewhere in the inventory counts too, and what is too much goes back into the currency tab.", -1, 600)]
+    [Menu("允许持有更多", "关闭：背包其他位置的同种通货也计入持有量，超出部分会放回通货页。", -1, 600)]
     public ToggleNode AllowHaveMore { get; set; } = new(false);
     [IgnoreMenu]
     public TextNode CurrencyStashTab { get; set; } = new();
@@ -40,10 +40,12 @@ internal sealed class StashieSettings : ISettings
 /// <summary>Sorts the inventory into the stash by the player's filters, and refills currency stacks from it.</summary>
 internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     const uint MainInventory = 1;
     const int Columns = 12, Rows = 5, DefaultAmount = 15;
     const long LimitMs = 15000;
-    const string Work = "Drop To Stash", FilterFile = "FitersConfig.txt", RefillFile = "RefillCurrency.txt", CellFile = "IgnoredCells.json", Ignore = "Ignore";
+    const string Work = "存入仓库", FilterFile = "FitersConfig.txt", RefillFile = "RefillCurrency.txt", CellFile = "IgnoredCells.json", Ignore = "忽略";
     static readonly uint Green = OverlayColors.Rgba(0, 255, 6);
     const string DefaultFilters = """
         // Name: conditions :Submenu (the submenu only groups the lines in the menu)
@@ -84,6 +86,31 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
 
         """;
 
+    // Display-only captions for the original English default files. The English names stay the
+    // filter/refill identifiers (and CustomFilterOptions/CustomRefillOptions keys), so existing
+    // settings and edited files keep working unchanged.
+    static readonly Dictionary<string, string> FilterLabels = new()
+    {
+        ["Essences"] = "精华", ["Currency"] = "通货", ["Unique Maps"] = "传奇地图", ["Maps"] = "地图",
+        ["Fragments"] = "碎片", ["Divination"] = "命运卡", ["Quality Gems"] = "品质宝石", ["Gems"] = "宝石",
+        ["Uniques"] = "传奇", ["Quality Flasks"] = "品质药剂", ["Flasks"] = "药剂", ["Chisel Recipe"] = "制图钉配方",
+        ["Jewels"] = "珠宝", ["Talismans"] = "魔符", ["Sorcerer Boots"] = "术士长靴", ["Leather Belt"] = "皮革腰带",
+        ["Weapons"] = "武器", ["Gloves"] = "手套", ["Boots"] = "鞋子", ["Helmets"] = "头盔",
+        ["Body Armours"] = "胸甲", ["Belts"] = "腰带", ["Jewellery"] = "首饰",
+    };
+    static readonly Dictionary<string, string> SubmenuLabels = new()
+    {
+        ["Default Tabs"] = "默认仓库页", ["Vendor Recipes"] = "商人配方", ["Chance Items"] = "机会石物品", ["Chaos Recipe"] = "混沌石配方",
+    };
+    static readonly Dictionary<string, string> RefillLabels = new()
+    {
+        ["Portal Scrolls"] = "传送卷轴", ["Scrolls of Wisdom"] = "知识卷轴", ["Chances"] = "机会石",
+    };
+
+    internal static string FilterLabel(string name) => FilterLabels.GetValueOrDefault(name, name);
+    internal static string SubmenuLabel(string name) => SubmenuLabels.GetValueOrDefault(name, name);
+    internal static string RefillLabel(string name) => RefillLabels.GetValueOrDefault(name, name);
+
     readonly record struct Drop(HoveredItemInfo Item, int Tab);
 
     readonly TimeCache<List<(int Index, uint Id, string Name)>> _tabs;
@@ -97,7 +124,8 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
 
     public Stashie()
     {
-        Description = $"Puts items into the stash tabs you choose below. Your own filters: {FilterFile}; cells to leave alone: {CellFile}; both in the plugins' folder.";
+        Name = "自动存仓";
+        Description = $"将物品存入你在下方选择的仓库页。自定义筛选规则：{FilterFile}；要忽略的格子：{CellFile}；两者都位于插件文件夹中。";
         _tabs = new(ReadTabs, 1000);
     }
 
@@ -120,13 +148,13 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
         foreach (string line in ConfigFile.ReadLines(this, FilterFile, DefaultFilters))
         {
             if (StashFilter.Parse(line, out string error) is { } filter) _filters.Add(filter);
-            else LogError($"{FilterFile}: {error}: {line}");
+            else LogError($"{FilterFile}：{error}：{line}");
         }
         _refills = [];
         foreach (string line in ConfigFile.ReadLines(this, RefillFile, DefaultRefills))
         {
             if (StashRefill.Parse(line) is { } refill) _refills.Add(refill);
-            else LogError($"{RefillFile}: not \"Name: BaseName, StackSize, X (1-12), Y (1-5)\": {line}");
+            else LogError($"{RefillFile}：格式应为 \"Name: BaseName, StackSize, X (1-12), Y (1-5)\"：{line}");
         }
         LoadIgnoredCells();
     }
@@ -141,9 +169,9 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
                 _ignored = cells;
                 return;
             }
-            if (File.Exists(path)) LogError($"{CellFile} is not {Rows} rows of {Columns} numbers: the last column stays");
+            if (File.Exists(path)) LogError($"{CellFile} 不是 {Rows} 行、每行 {Columns} 个数字：最后一列保持不变");
         }
-        catch (JsonException e) { LogError($"{CellFile}: {e.Message}: the last column stays"); }
+        catch (JsonException e) { LogError($"{CellFile}：{e.Message}：最后一列保持不变"); }
         _ignored = [.. Enumerable.Range(0, Rows).Select(_ => Enumerable.Range(1, Columns).Select(x => x == Columns ? 1 : 0).ToArray())];
         if (!File.Exists(path)) File.WriteAllText(path, $"[\n{string.Join(",\n", _ignored.Select(r => $"[{string.Join(", ", r)}]"))}\n]\n");
     }
@@ -168,31 +196,31 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
         base.DrawSettings();
         IOverlayDraw ui = Graphics.LowLevel;
         string[] names = [Ignore, .. _tabs.Value.Select(t => t.Name)];
-        if (Combo("Currency Stash Tab", Settings.CurrencyStashTab.Value) is { } currency) Settings.CurrencyStashTab.Value = currency;
+        if (Combo("通货仓库页", Settings.CurrencyStashTab.Value) is { } currency) Settings.CurrencyStashTab.Value = currency;
         foreach (StashRefill refill in _refills)
         {
             int amount = Amount(refill);
             ui.SetNextItemWidth(200f);
-            if (ui.SliderInt(refill.MenuName, ref amount, 0, refill.StackSize)) Settings.CustomRefillOptions[refill.MenuName] = amount.ToString();
+            if (ui.SliderInt($"{RefillLabel(refill.MenuName)}###{refill.MenuName}", ref amount, 0, refill.StackSize)) Settings.CustomRefillOptions[refill.MenuName] = amount.ToString();
         }
         ui.Separator();
-        if (ui.Button("Reload Files")) LoadFiles();
-        if (_tabs.Value.Count == 0) ui.TextDisabled("Open your stash once: then its tabs are here to choose.");
+        if (ui.Button("重新加载文件")) LoadFiles();
+        if (_tabs.Value.Count == 0) ui.TextDisabled("请先打开一次仓库，之后即可在此选择仓库页。");
         foreach (var group in _filters.GroupBy(f => f.Submenu))
         {
-            if (group.Key.Length > 0) ui.TextColored(Green, group.Key);
+            if (group.Key.Length > 0) ui.TextColored(Green, SubmenuLabel(group.Key));
             foreach (StashFilter filter in group)
             {
-                if (Combo(filter.Name, Settings.CustomFilterOptions[filter.Name]) is { } tab) Settings.CustomFilterOptions[filter.Name] = tab.Length == 0 ? null : tab;
+                if (Combo(FilterLabel(filter.Name), Settings.CustomFilterOptions[filter.Name], filter.Name) is { } tab) Settings.CustomFilterOptions[filter.Name] = tab.Length == 0 ? null : tab;
             }
         }
 
         // The chosen tab's id, "" for Ignore, null: unchanged.
-        string? Combo(string label, string? id)
+        string? Combo(string label, string? id, string? key = null)
         {
             int index = _tabs.Value.FindIndex(t => t.Id.ToString() == id) + 1;
             ui.SetNextItemWidth(200f);
-            if (!ui.Combo($"{label}###{label}", ref index, names)) return null;
+            if (!ui.Combo($"{label}###{key ?? label}", ref index, names)) return null;
             return index <= 0 || index > _tabs.Value.Count ? "" : _tabs.Value[index - 1].Id.ToString();
         }
     }
@@ -212,8 +240,8 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
         }
         if (_work is not null)
         {
-            if (!open) Stop("the stash was closed");
-            else if (Environment.TickCount64 - _started > LimitMs) Stop("it took more than 15 seconds");
+            if (!open) Stop("仓库已关闭");
+            else if (Environment.TickCount64 - _started > LimitMs) Stop("耗时超过 15 秒");
         }
         else if (start && open)
         {
@@ -224,7 +252,7 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
 
     public override void OnSettingsChanged()
     {
-        if (!Settings.Enable && _work is not null) Stop("turned off");
+        if (!Settings.Enable && _work is not null) Stop("已关闭");
     }
 
     void Stop(string why)
@@ -232,7 +260,7 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
         _work?.Done();
         _work = null;
         _input.ReleaseAll();
-        LogError($"stopped: {why}");
+        LogError($"已停止：{why}");
     }
 
     WaitTime Delay => new(40 + Settings.ExtraDelay);
@@ -252,7 +280,7 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
                 drops = Parse();
             }
             PublishEvent("stashie_stop_drop_items");
-            if (drops.Count > 0) LogMessage($"{drops.Count} items did not fit");
+            if (drops.Count > 0) LogMessage($"有 {drops.Count} 件物品未能放入");
         }
         if (Settings.RefillCurrency) yield return Refill();
         if (Settings.VisitTabWhenDone) yield return SwitchTo(Settings.TabToVisitWhenDone);
@@ -287,7 +315,7 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
             {
                 if (!_input.TryItemRect(drop.Item, out Vector2 min, out Vector2 max))
                 {
-                    LogError($"cannot find {drop.Item.BaseName} on the screen");
+                    LogError($"无法在屏幕上找到 {drop.Item.BaseName}");
                     yield break;
                 }
                 yield return _input.Move((min + max) / 2f, Settings.MouseSpeed);
@@ -310,7 +338,7 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
         if (CurrentTab == tab) yield break;
         if (!GameController.Game.Inventory.SelectStashTab(tab))
         {
-            LogError($"there is no stash tab {tab}");
+            LogError($"不存在序号为 {tab} 的仓库页");
             yield break;
         }
         long until = Environment.TickCount64 + LoadMs;
@@ -358,7 +386,7 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
         long until = Environment.TickCount64 + PickUpMs;
         yield return new WaitFunction(() => GameController.Game.Hover.CursorItem is null && Environment.TickCount64 < until);
         _taken = GameController.Game.Hover.CursorItem is not null;
-        if (!_taken) LogError($"could not take {stack.BaseName}");
+        if (!_taken) LogError($"无法拿取 {stack.BaseName}");
     }
 
     /// <summary>Clicks a cell of the inventory, with Ctrl to send what is there into the open tab.</summary>
@@ -390,7 +418,7 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
         int tab = TabOf(Settings.CurrencyStashTab);
         if (tab < 0)
         {
-            LogError("can't refill: no Currency Stash Tab chosen");
+            LogError("无法补充：未选择通货仓库页");
             yield break;
         }
         foreach (StashRefill refill in _refills)
@@ -399,7 +427,7 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
             HoveredItemInfo? there = inventory.FirstOrDefault(i => refill.X >= i.GridX && refill.X < i.GridX + i.Width && refill.Y >= i.GridY && refill.Y < i.GridY + i.Height);
             if (there is not null && there.BaseName != refill.BaseName)
             {
-                LogError($"can't refill {refill.BaseName}: {there.BaseName} is in its cell");
+                LogError($"无法补充 {refill.BaseName}：其格子中放的是 {there.BaseName}");
                 continue;
             }
             int owned = Settings.AllowHaveMore ? (int)(there?.StackSize ?? 0) : inventory.Where(i => i.BaseName == refill.BaseName).Sum(i => (int)i.StackSize);
@@ -412,7 +440,7 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
             {
                 if (FreeCell(inventory) is not { } free)
                 {
-                    LogMessage($"no free cell to split {refill.BaseName}");
+                    LogMessage($"没有空闲格子可拆分 {refill.BaseName}");
                     continue;
                 }
                 yield return Take(there!, Math.Min(excess, StashAmounts.MostSplit));
@@ -424,7 +452,7 @@ internal sealed class Stashie : BaseSettingsPlugin<StashieSettings>
             HoveredItemInfo[] stacks = [.. GameController.Game.Inventory.GetInventoryItems(stash.Id).Where(i => i.BaseName == refill.BaseName).OrderByDescending(i => i.StackSize)];
             if (stacks.Length == 0)
             {
-                LogMessage($"no {refill.BaseName} in the currency tab");
+                LogMessage($"通货页中没有 {refill.BaseName}");
                 continue;
             }
             foreach (var (stack, amount) in StashAmounts.Take([.. stacks.Select(s => (int)s.StackSize)], need))

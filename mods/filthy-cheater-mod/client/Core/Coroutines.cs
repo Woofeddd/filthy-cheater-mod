@@ -53,7 +53,7 @@ public sealed class Coroutine
 
     /// <summary>The action every <paramref name="milliseconds"/>, or once.</summary>
     public Coroutine(Action action, int milliseconds, IPlugin? owner, string name, bool infinity = true, bool autoStart = true)
-        : this(Every(action, milliseconds, infinity), owner, name, autoStart) => Timeout = $"{milliseconds} ms";
+        : this(Every(action, milliseconds, infinity), owner, name, autoStart) => Timeout = $"{milliseconds} 毫秒";
 
     static IEnumerator Every(Action action, int milliseconds, bool infinity)
     {
@@ -67,7 +67,7 @@ public sealed class Coroutine
 
     public string Name { get; }
     public IPlugin? Owner { get; }
-    public string OwnerName => Owner?.Name ?? "Core";
+    public string OwnerName => Owner?.Name ?? "核心";
     public string Timeout { get; } = "-";
     public DateTime Started { get; } = DateTime.Now;
     public DateTime? Finished { get; private set; }
@@ -149,7 +149,7 @@ public sealed class Runner(string name)
             try { c.Update(); }
             catch (Exception e)
             {
-                DebugWindow.LogError($"Coroutine {c.Name} ({c.OwnerName}): {e.GetType().Name}: {e.Message}");
+                DebugWindow.LogError($"协程 {c.Name}（{c.OwnerName}）：{e.GetType().Name}：{e.Message}");
                 c.Done();
             }
             if (!c.IsDone) continue;

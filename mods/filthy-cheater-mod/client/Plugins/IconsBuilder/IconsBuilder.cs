@@ -5,42 +5,51 @@ namespace FilthyCheater.Client;
 
 internal sealed class IconsBuilderSettings : ISettings
 {
-    [Menu("Default size")]
+    [Menu("默认图标大小")]
     public RangeNode<int> SizeDefaultIcon { get; set; } = new(16, 1, 50);
-    [Menu("Size NPC icon")]
+    [Menu("NPC 图标大小")]
     public RangeNode<int> SizeNpcIcon { get; set; } = new(10, 1, 50);
-    [Menu("Size monster icon")]
+    [Menu("普通怪物图标大小")]
     public RangeNode<int> SizeEntityWhiteIcon { get; set; } = new(10, 1, 50);
-    [Menu("Size magic monster icon")]
+    [Menu("魔法怪物图标大小")]
     public RangeNode<int> SizeEntityMagicIcon { get; set; } = new(10, 1, 50);
-    [Menu("Size rare monster icon")]
+    [Menu("稀有怪物图标大小")]
     public RangeNode<int> SizeEntityRareIcon { get; set; } = new(10, 1, 50);
-    [Menu("Size unique monster icon")]
+    [Menu("传奇怪物图标大小")]
     public RangeNode<int> SizeEntityUniqueIcon { get; set; } = new(10, 1, 50);
-    [Menu("Size breach chest icon")]
+    [Menu("裂隙宝箱图标大小")]
     public RangeNode<int> SizeBreachChestIcon { get; set; } = new(10, 1, 50);
-    [Menu("Size chests icon")]
+    [Menu("宝箱图标大小")]
     public RangeNode<int> SizeChestIcon { get; set; } = new(10, 1, 50);
-    [Menu("Show small chests")]
+    [Menu("显示小宝箱")]
     public ToggleNode ShowSmallChest { get; set; } = new(false);
-    [Menu("Size small chests icon")]
+    [Menu("小宝箱图标大小")]
     public RangeNode<int> SizeSmallChestIcon { get; set; } = new(10, 1, 50);
-    [Menu("Size misc icon")]
+    [Menu("杂项图标大小")]
     public RangeNode<int> SizeMiscIcon { get; set; } = new(10, 1, 50);
-    [Menu("Size shrine icon")]
+    [Menu("神龛图标大小")]
     public RangeNode<int> SizeShrineIcon { get; set; } = new(10, 1, 50);
-    [Menu("Debug information about entities", "Logs path, name and text of every chest that gets an icon.")]
+    [Menu("实体调试信息", "记录每个获得图标的宝箱的路径、名称和文字。")]
     public ToggleNode LogDebugInformation { get; set; } = new(false);
-    [Menu("Reparse entities")]
+    [Menu("重新解析实体")]
     public ButtonNode Reparse { get; set; } = new();
+    [Menu("隐藏玩家")]
     public ToggleNode HidePlayers { get; set; } = new(false);
+    [Menu("隐藏召唤生物")]
     public ToggleNode HideMinions { get; set; } = new(false);
-    public ToggleNode Enable { get; set; } = new(true);
+    // Its output is drawn only by MinimapIcons (off by default). The dynamic WantsEntitySnapshots guard already
+    // stops the cost, but an enabled producer with no consumer is misleading; opt in when MinimapIcons is used.
+    public ToggleNode Enable { get; set; } = new(false);
 }
 
 /// <summary>Decides which entity gets which icon. MinimapIcons draws them.</summary>
 internal sealed class IconsBuilder : BaseSettingsPlugin<IconsBuilderSettings>
 {
+    // Its BaseIcon components are drawn only by MinimapIcons. With that consumer off, refreshing the shared
+    // entity list for IconsBuilder alone is pure CPU overhead.
+    public override bool WantsEntitySnapshots =>
+        Plugins.Any(p => p.InternalName == "MinimapIcons" && p.IsEnable && p.Error is null);
+
     const uint MonsterMinimapIcon = 2494, FrozenInTime = 9469, MonsterHideMinimapIcon = 10006; // Stats table: row + 1
     const string Legion = "Metadata/Monsters/LegionLeague/", ModFile = "mod_alerts.txt";
     static readonly uint Red = Rgb(255, 60, 50), Blue = Rgb(70, 110, 255), Yellow = Rgb(255, 230, 40), DarkOrange = Rgb(255, 140, 0),
@@ -52,15 +61,15 @@ internal sealed class IconsBuilder : BaseSettingsPlugin<IconsBuilderSettings>
         "Metadata/Chests/DelveChests/DelveAzuriteVeinEncounter",
     ];
     const string DefaultMods = """
-        # Monster mod id;text on the map;color RRGGBB (or x,y: column and row, from 1, of a picture in textures/sprites.png)
-        MonsterArchnemesisWealthy;Opulent;FFD700
-        MonsterArchnemesisDivineTouched__;Benevolent;FFFFFF
-        MonsterArchnemesisSoulEater_;Hungering;FF4040
-        MonsterArchnemesisManaDonut;Siphoning;6080FF
-        MonsterArchnemesisVolatileFlameBlood;Magma;FF6000
-        MonsterArchnemesisCorpseExploder_;Detonation;FF6000
-        MonsterArchnemesisInnocence_____;Innocence;FFE080
-        MonsterArchnemesisKitava;Kitava;FF4040
+        # 怪物词缀 ID;地图上的文字;颜色 RRGGBB（或 x,y：textures/sprites.png 中从 1 开始的列、行）
+        MonsterArchnemesisWealthy;丰饶;FFD700
+        MonsterArchnemesisDivineTouched__;仁慈;FFFFFF
+        MonsterArchnemesisSoulEater_;饥渴;FF4040
+        MonsterArchnemesisManaDonut;虹吸;6080FF
+        MonsterArchnemesisVolatileFlameBlood;岩浆;FF6000
+        MonsterArchnemesisCorpseExploder_;引爆;FF6000
+        MonsterArchnemesisInnocence_____;纯净;FFE080
+        MonsterArchnemesisKitava;奇塔弗;FF4040
 
         """;
 
@@ -69,7 +78,11 @@ internal sealed class IconsBuilder : BaseSettingsPlugin<IconsBuilderSettings>
     TimeCache<Dictionary<uint, MinimapIconInfo>>? _gameIcons;
     uint _version;
 
-    public IconsBuilder() => Description = $"Decides which icon an entity gets on the map; MinimapIcons draws them. Rare monsters' mods with an icon of their own: {ModFile} in the plugin's config folder.";
+    public IconsBuilder()
+    {
+        Name = "图标生成器";
+        Description = $"决定实体在地图上获得哪个图标；由小地图图标插件负责绘制。自带图标的稀有怪物词缀：插件配置文件夹中的 {ModFile}。";
+    }
 
     static uint Rgb(byte r, byte g, byte b) => OverlayColors.Rgba(r, g, b);
 
@@ -97,7 +110,7 @@ internal sealed class IconsBuilder : BaseSettingsPlugin<IconsBuilderSettings>
             string[] parts = line.Split(';');
             if (parts.Length == 3 && ConfigFile.TryColor(parts[2], out uint color)) _modIcons[parts[0].Trim()] = (parts[1].Trim(), color, 0);
             else if (parts.Length == 3 && SpriteOf(parts[2]) is > 0 and var sprite) _modIcons[parts[0].Trim()] = (parts[1].Trim(), Hud.White, sprite);
-            else LogError($"{ModFile}: \"{line}\" is not id;text;RRGGBB or id;text;x,y");
+            else LogError($"{ModFile}：\"{line}\" 不是 id;text;RRGGBB 或 id;text;x,y");
         }
     }
 
@@ -227,29 +240,29 @@ internal sealed class IconsBuilder : BaseSettingsPlugin<IconsBuilderSettings>
         }
         else if (path.Contains("Delve/Objects/DelveMineral"))
         {
-            (icon.GameIcon, icon.Shape, icon.Text, icon.Priority, icon.Show) = ("DelveMineralVein", IconShape.Hexagon, "Sulphite", IconPriority.High, m => m.IsTargetable);
+            (icon.GameIcon, icon.Shape, icon.Text, icon.Priority, icon.Show) = ("DelveMineralVein", IconShape.Hexagon, "亚硫酸", IconPriority.High, m => m.IsTargetable);
         }
         else if (path.Contains("EncounterControlObjects/AzuriteEncounterController"))
         {
-            (icon.GameIcon, icon.Shape, icon.Text, icon.Priority, icon.Show) = ("PartyLeader", IconShape.Star, "Start", IconPriority.High, StateBelow3);
+            (icon.GameIcon, icon.Shape, icon.Text, icon.Priority, icon.Show) = ("PartyLeader", IconShape.Star, "开始", IconPriority.High, StateBelow3);
         }
         else if (path.StartsWith("Metadata/MiscellaneousObjects/Abyss/", StringComparison.Ordinal))
         {
             bool start = path.EndsWith("AbyssStartNode", StringComparison.Ordinal);
             icon.GameIcon = start ? "Abyss" : path.EndsWith("AbyssCrackSkeletonSpawner", StringComparison.Ordinal) ? "AbyssCrack" : null;
-            (icon.Shape, icon.Color, icon.Text) = (start ? IconShape.Hexagon : IconShape.Circle, Green, start ? "Abyss" : "");
+            (icon.Shape, icon.Color, icon.Text) = (start ? IconShape.Hexagon : IconShape.Circle, Green, start ? "深渊" : "");
             icon.Show = m => !m.HasTransitionable || m.TransitionableState <= 1;
         }
         else if (path.StartsWith("Metadata/Terrain/Leagues/Incursion/Objects/IncursionPortal", StringComparison.Ordinal))
         {
-            (icon.Shape, icon.Text, icon.Show) = (IconShape.Hexagon, "Incursion", StateBelow3);
+            (icon.Shape, icon.Text, icon.Show) = (IconShape.Hexagon, "穿越", StateBelow3);
         }
         else if (path == "Metadata/Terrain/Leagues/Synthesis/Objects/SynthesisPortal") icon.Text = name;
-        else if (path.Contains("LegionInitiator", StringComparison.OrdinalIgnoreCase)) (icon.GameIcon, icon.Shape, icon.Text) = ("LegionInitiator", IconShape.Hexagon, "Legion");
+        else if (path.Contains("LegionInitiator", StringComparison.OrdinalIgnoreCase)) (icon.GameIcon, icon.Shape, icon.Text) = ("LegionInitiator", IconShape.Hexagon, "永恒军团");
         else if (game is not null && e.IsTargetable)
         {
             (icon.Size, icon.Priority, icon.Show) = (Settings.SizeDefaultIcon, IconPriority.VeryHigh, m => m.IsTargetable);
-            icon.Text = game.IconId == "DelveRobot" ? "Follow Me" : name;
+            icon.Text = game.IconId == "DelveRobot" ? "跟我来" : name;
         }
         else return null;
         return icon;

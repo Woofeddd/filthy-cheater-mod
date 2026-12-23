@@ -8,13 +8,13 @@ internal sealed class PerformanceWindow(CoreSettings settings, GameController ga
 {
     static readonly uint Green = OverlayColors.Rgba(0, 200, 0), Yellow = OverlayColors.Rgba(255, 255, 0),
         Orange = OverlayColors.Rgba(255, 165, 0), Red = OverlayColors.Rgba(255, 0, 0), Chosen = OverlayColors.Rgba(255, 69, 0);
-    readonly DebugInformation _debug = new("DebugWindow", "This window.", main: false);
+    readonly DebugInformation _debug = new("调试窗口", "此窗口。", main: false);
     DebugInformation? _selected;
 
     /// <summary>All of the mod's work in a frame.</summary>
-    public DebugInformation Program { get; } = new("Main", "Everything the mod does in a frame, on the game's thread and in the overlay.");
+    public DebugInformation Program { get; } = new("主流程", "本模组在一帧内、在游戏线程和叠加层中执行的全部工作。");
 
-    public DebugInformation AllPlugins { get; } = new("All plugins", "Tick and Render of every plugin.");
+    public DebugInformation AllPlugins { get; } = new("所有插件", "每个插件的 Tick 与渲染。");
 
     public void Draw(IOverlayDraw ui)
     {
@@ -25,23 +25,23 @@ internal sealed class PerformanceWindow(CoreSettings settings, GameController ga
     {
         bool open = true;
         ui.SetNextWindowSize(900f, 500f, OverlayCond.FirstUseEver);
-        if (ui.BeginWindow("Debug window", ref open))
+        if (ui.BeginWindow("调试窗口", ref open))
         {
-            ui.Text($"Program work: {Ms(Program.Average, "0.0000")} ms");
+            ui.Text($"程序耗时：{Ms(Program.Average, "0.0000")} 毫秒");
             ui.BeginTabBar("pages");
-            ui.BeginTabItem("MainDebugs");
+            ui.BeginTabItem("主调试项");
             Table(ui, "main", Program, [.. DebugInformation.All.Where(d => d.Main && !IsPlugin(d))]);
             ui.EndTabItem();
-            ui.BeginTabItem("NotMainDebugs");
+            ui.BeginTabItem("其他调试项");
             Table(ui, "other", null, [.. DebugInformation.All.Where(d => !d.Main)]);
             ui.EndTabItem();
-            ui.BeginTabItem("Plugins");
+            ui.BeginTabItem("插件");
             Table(ui, "plugins", AllPlugins, [AllPlugins, .. DebugInformation.All.Where(IsPlugin)]);
             ui.EndTabItem();
-            ui.BeginTabItem("Coroutines");
+            ui.BeginTabItem("协程");
             DrawCoroutines(ui, game.MainRunner);
             ui.EndTabItem();
-            ui.BeginTabItem("Caches");
+            ui.BeginTabItem("缓存");
             DrawCaches(ui);
             ui.EndTabItem();
             ui.EndTabBar();
@@ -58,10 +58,10 @@ internal sealed class PerformanceWindow(CoreSettings settings, GameController ga
     void Table(IOverlayDraw ui, string id, DebugInformation? whole, DebugInformation[] lines)
     {
         float fps = MathF.Max(1f, ui.State.Fps);
-        string[] columns = whole is null ? ["Name", "Tick", "Total"] : ["Name", "%", "Tick", "Total", "Total %"];
+        string[] columns = whole is null ? ["名称", "本次耗时", "累计耗时"] : ["名称", "%", "本次耗时", "累计耗时", "累计占比"];
         ui.BeginTable(id, columns.Length + 1, OverlayTableFlags.Resizable | OverlayTableFlags.Borders | OverlayTableFlags.SizingFixedFit);
         foreach (string column in columns) ui.TableSetupColumn(column);
-        ui.TableSetupColumn($"Data for {Ms(DebugInformation.SizeArray / fps, "0")} sec.");
+        ui.TableSetupColumn($"近 {Ms(DebugInformation.SizeArray / fps, "0")} 秒的数据");
         ui.TableHeadersRow();
         (float wholeSum, _, _) = whole?.Stats() ?? default;
         float share = whole is null ? 0f : whole.Average / Math.Max(1, lines.Length);
@@ -86,11 +86,11 @@ internal sealed class PerformanceWindow(CoreSettings settings, GameController ga
             Cell(Ms(d.Tick, "0.0000"));
             Cell(Ms(d.Total));
             if (whole is not null) Cell($"{Ms(whole.Total > 0 ? d.Total / whole.Total * 100 : 0, "0.00")} %");
-            Cell($"Min: {Ms(min)} Max: {Ms(max, "00.000")} Avg: {Ms(average)} TAMax: {Ms(d.TotalMaxAverage, "00.000")}");
+            Cell($"最小：{Ms(min)} 最大：{Ms(max, "00.000")} 平均：{Ms(average)} 最高均值：{Ms(d.TotalMaxAverage, "00.000")}");
             if (average >= settings.LimitDrawPlot)
             {
                 ui.BeginPlot("##plot", 250f, 60f, OverlayPlotFlags.CanvasOnly | OverlayPlotFlags.NoInputs);
-                ui.PlotLine("ms", d.Ticks, OverlayColors.Text);
+                ui.PlotLine("毫秒", d.Ticks, OverlayColors.Text);
                 ui.EndPlot();
             }
             ui.PopId();
@@ -107,17 +107,17 @@ internal sealed class PerformanceWindow(CoreSettings settings, GameController ga
     void Details(IOverlayDraw ui, DebugInformation d)
     {
         ui.Separator();
-        ui.Text($"{d.Name}: {d.Count} calls, index {d.Index}, total {Ms(d.Total)} ms");
-        ui.BeginPlot($"##{d.Name}", -1f, 160f, OverlayPlotFlags.NoLegend, "call", "ms");
-        ui.PlotBars("ms", d.Ticks, OverlayColors.Gold);
+        ui.Text($"{d.Name}：{d.Count} 次调用，索引 {d.Index}，累计 {Ms(d.Total)} 毫秒");
+        ui.BeginPlot($"##{d.Name}", -1f, 160f, OverlayPlotFlags.NoLegend, "调用", "毫秒");
+        ui.PlotBars("毫秒", d.Ticks, OverlayColors.Gold);
         ui.EndPlot();
-        if (ui.Button("Close")) _selected = null;
+        if (ui.Button("关闭")) _selected = null;
     }
 
     static void DrawCoroutines(IOverlayDraw ui, Runner runner)
     {
         ui.Text(runner.Name);
-        string[] columns = ["Name", "Owner", "Ticks", "Time ms", "Started", "Timeout", "DoWork", "Done", "Priority", "DO"];
+        string[] columns = ["名称", "所有者", "更新次数", "耗时（毫秒）", "开始时间", "超时", "运行中", "已完成", "优先级", "操作"];
         ui.BeginTable("coroutines", columns.Length, OverlayTableFlags.Resizable | OverlayTableFlags.Borders | OverlayTableFlags.SizingStretchProp);
         foreach (string column in columns) ui.TableSetupColumn(column);
         ui.TableHeadersRow();
@@ -126,33 +126,33 @@ internal sealed class PerformanceWindow(CoreSettings settings, GameController ga
         {
             ui.PushId(i++);
             ui.TableNextRow();
-            foreach (string text in (string[])[c.Name, c.OwnerName, $"{c.Ticks}", Ms(c.Milliseconds), $"{c.Started:HH:mm:ss}", c.Timeout, $"{c.Running}", $"{c.IsDone}", $"{c.Priority}"])
+            foreach (string text in (string[])[c.Name, c.OwnerName, $"{c.Ticks}", Ms(c.Milliseconds), $"{c.Started:HH:mm:ss}", c.Timeout, c.Running ? "是" : "否", c.IsDone ? "是" : "否", $"{c.Priority}"])
             {
                 ui.TableNextColumn();
                 ui.Text(text);
             }
             ui.TableNextColumn();
-            if (ui.SmallButton(c.Running ? "Pause" : "Start"))
+            if (ui.SmallButton(c.Running ? "暂停" : "开始"))
             {
                 if (c.Running) c.Pause();
                 else c.Resume();
             }
             ui.SameLine();
-            if (ui.SmallButton("Done")) c.Done();
+            if (ui.SmallButton("完成")) c.Done();
             ui.PopId();
         }
         ui.EndTable();
-        ui.BeginCollapsingHeader("Finished coroutines");
+        ui.BeginCollapsingHeader("已结束的协程");
         foreach (Coroutine c in runner.FinishedCoroutines) ui.Text($"{c.Name} - {c.Ticks} - {c.OwnerName} - {c.Started:HH:mm:ss} - {c.Finished:HH:mm:ss}");
         ui.EndCollapsingHeader();
     }
 
     void DrawCaches(IOverlayDraw ui)
     {
-        ui.Text($"Area: {game.Area?.AreaId ?? "-"}");
-        ui.Text($"Entities: {game.Entities.Count}, version {game.EntityListWrapper.EntitiesVersion}");
-        ui.Text($"Names: {game.EntityListWrapper.CachedNames}   hostility: {game.EntityListWrapper.CachedHostility}");
-        ui.Text($"Images: {Graphics.LoadedImages}");
-        ui.Text($"Managed memory: {GC.GetTotalMemory(false) / 1048576} MB, collections {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}");
+        ui.Text($"区域：{game.Area?.AreaId ?? "-"}");
+        ui.Text($"实体：{game.Entities.Count}，版本 {game.EntityListWrapper.EntitiesVersion}");
+        ui.Text($"名称：{game.EntityListWrapper.CachedNames}   敌对：{game.EntityListWrapper.CachedHostility}");
+        ui.Text($"图像：{Graphics.LoadedImages}");
+        ui.Text($"托管内存：{GC.GetTotalMemory(false) / 1048576} MB，GC 回收次数 {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}");
     }
 }

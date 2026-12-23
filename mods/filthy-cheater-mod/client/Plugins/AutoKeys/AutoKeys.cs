@@ -7,43 +7,43 @@ namespace FilthyCheater.Client;
 internal sealed class AutoKeysSettings : ISettings
 {
     public ToggleNode Enable { get; set; } = new(false);
-    [Menu("Toggle key")]
+    [Menu("开关快捷键")]
     public HotkeyNode AutoKeysHotkey { get; set; } = new("F10");
-    [Menu("Status line top left while on")]
+    [Menu("开启时左上角显示状态线")]
     public ToggleNode AutoKeysStatus { get; set; } = new(true);
 
-    [Menu("Flasks", 1)]
+    [Menu("药剂", 1)]
     public EmptyNode FlaskRoot { get; set; } = new();
-    [Menu("Life flask key", "Empty: off.", parentIndex: 1)]
+    [Menu("生命药剂按键", "留空表示关闭。", parentIndex: 1)]
     public TextNode LifeKey { get; set; } = new("1");
-    [Menu("below % life", 11, 1)]
+    [Menu("生命低于（%）", 11, 1)]
     public RangeNode<int> LifeBelow { get; set; } = new(50, 0, 99);
-    [Menu("Mana flask key", "Empty: off.", parentIndex: 1)]
+    [Menu("魔力药剂按键", "留空表示关闭。", parentIndex: 1)]
     public TextNode ManaKey { get; set; } = new("2");
-    [Menu("below % mana", 12, 1)]
+    [Menu("魔力低于（%）", 12, 1)]
     public RangeNode<int> ManaBelow { get; set; } = new(25, 0, 99);
-    [Menu("Utility flask keys", "The key is the flask slot (3 = third flask); pressed when its effect is gone and an enemy is near.", parentIndex: 1)]
-    public TextNode UtilityKeys { get; set; } = new("", "e.g. 3 4 5");
+    [Menu("功能药剂按键", "按键即药剂栏位（3 = 第三瓶药剂）；效果消失且附近有敌人时按下。", parentIndex: 1)]
+    public TextNode UtilityKeys { get; set; } = new("", "例如 3 4 5");
 
-    [Menu("Skills", 2)]
+    [Menu("技能", 2)]
     public EmptyNode SkillRoot { get; set; } = new();
-    [Menu("Buff skills", "key=buff id: pressed when that buff is missing and an enemy is near.", parentIndex: 2)]
-    public TextNode BuffKeys { get; set; } = new("", "e.g. T=blood_rage, R=steelskin");
-    [Menu("Timed skills", "key=seconds: pressed every N seconds while a rare or unique is near.", parentIndex: 2)]
-    public TextNode CastKeys { get; set; } = new("", "e.g. Q=4, W=8");
-    [Menu("Enemy range (cells)", 21, 2)]
+    [Menu("增益技能", "按键=增益 ID：缺少该增益且附近有敌人时按下。", parentIndex: 2)]
+    public TextNode BuffKeys { get; set; } = new("", "例如 T=blood_rage, R=steelskin");
+    [Menu("定时技能", "按键=秒数：附近有稀有或传奇敌人时，每隔 N 秒按下。", parentIndex: 2)]
+    public TextNode CastKeys { get; set; } = new("", "例如 Q=4, W=8");
+    [Menu("敌人距离（格）", 21, 2)]
     public RangeNode<int> CombatRange { get; set; } = new(60, 10, 200);
 
-    [Menu("Chicken", 3)]
+    [Menu("残血退出", 3)]
     public EmptyNode ChickenRoot { get; set; } = new();
-    [Menu("Leave below % life", "Leaves to character select (/exit). 0: off.", parentIndex: 3)]
+    [Menu("生命低于（%）时退出", "退出至角色选择界面（/exit）。0：关闭。", parentIndex: 3)]
     public RangeNode<int> ChickenBelow { get; set; } = new(0, 0, 95);
 
-    [Menu("Timing", 4)]
+    [Menu("计时", 4)]
     public EmptyNode TimingRoot { get; set; } = new();
-    [Menu("Life/mana flask: min ms between presses", 41, 4)]
+    [Menu("生命/魔力药剂：两次按键最短间隔（毫秒）", 41, 4)]
     public RangeNode<int> FlaskGapMs { get; set; } = new(1000, 200, 5000);
-    [Menu("Utility flask, buff skill: min ms between presses", 42, 4)]
+    [Menu("功能药剂、增益技能：两次按键最短间隔（毫秒）", 42, 4)]
     public RangeNode<int> UtilityGapMs { get; set; } = new(1500, 200, 10000);
 }
 
@@ -64,12 +64,12 @@ internal sealed class AutoKeys : BaseSettingsPlugin<AutoKeysSettings>
     Rules _rules = null!;
     long _nextTick;
     bool _chickened;
-    string _status = "off";
+    string _status = "已关闭";
 
     public AutoKeys()
     {
-        Name = "Auto Keys";
-        Description = "Presses flasks and skills for you. Never in town or hideout, in chat or while dead.";
+        Name = "自动按键";
+        Description = "自动为你使用药剂和技能。在城镇、藏身处、聊天框聚焦或死亡时不会生效。";
     }
 
     public override void OnLoad()
@@ -99,15 +99,15 @@ internal sealed class AutoKeys : BaseSettingsPlugin<AutoKeysSettings>
     void Run(Rules r, long now)
     {
         IGameServices game = GameController.Game;
-        if (game.Input.IsTextInputFocused) { _status = "paused"; return; }
-        if (!GameController.InCombatArea) { _status = "town"; return; }
-        if (game.Player.GetIdentity()?.IsDead == true) { _status = "dead"; return; }
+        if (game.Input.IsTextInputFocused) { _status = "已暂停"; return; }
+        if (!GameController.InCombatArea) { _status = "非战斗区域"; return; }
+        if (game.Player.GetIdentity()?.IsDead == true) { _status = "已死亡"; return; }
         EntityLifePoolsSnapshot? pools = game.World.GetEntityLifePools(0);
-        if (pools is null) { _status = "no player"; return; }
+        if (pools is null) { _status = "无玩家"; return; }
 
         int life = Percent(pools.Life), mana = Percent(pools.Mana);
         WorldEntitySnapshot[] enemies = [.. GameController.EntityListWrapper.Enemies(Settings.CombatRange)];
-        _status = $"life {life}% mana {mana}% enemies {enemies.Length}";
+        _status = $"生命 {life}% 魔力 {mana}% 敌人 {enemies.Length}";
 
         if (life > 0 && life < Settings.ChickenBelow)
         {
@@ -157,7 +157,7 @@ internal sealed class AutoKeys : BaseSettingsPlugin<AutoKeysSettings>
     public override void Render()
     {
         if (!Settings.AutoKeysStatus) return;
-        Graphics.DrawText($"Auto Keys ON ({Settings.AutoKeysHotkey.Name}): {_status}", new Vector2(12f, 12f), OverlayColors.Rgba(120, 255, 140, 230), 0.9f);
+        Graphics.DrawText($"自动按键开启（{Settings.AutoKeysHotkey.Name}）：{_status}", new Vector2(12f, 12f), OverlayColors.Rgba(120, 255, 140, 230), 0.9f);
     }
 
     internal static long Seconds(string text) =>

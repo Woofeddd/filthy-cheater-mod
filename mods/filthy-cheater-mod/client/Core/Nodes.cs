@@ -113,6 +113,9 @@ public sealed class ListNode(string value, params IEnumerable<string> values) : 
 {
     public List<string> Values { get; } = [.. values];
 
+    /// <summary>Chinese names shown in the dropdown; Values stay the stable identifiers that are saved.</summary>
+    public IReadOnlyList<string>? DisplayNames { get; set; }
+
     public int Index => Values.IndexOf(Value);
 
     // Any spelling of a known name; an unknown one changes nothing.
@@ -123,7 +126,8 @@ public sealed class ListNode(string value, params IEnumerable<string> values) : 
     {
         int i = Math.Max(0, Index);
         ui.SetNextItemWidth(200f);
-        if (ui.Combo(label, ref i, Values) && i >= 0 && i < Values.Count) Value = Values[i];
+        IReadOnlyList<string> shown = DisplayNames is { } names && names.Count == Values.Count ? names : Values;
+        if (ui.Combo(label, ref i, shown) && i >= 0 && i < Values.Count) Value = Values[i];
     }
 
     protected internal override JsonNode? Save() => JsonValue.Create(Value);
@@ -137,17 +141,21 @@ public sealed class ListNode(string value, params IEnumerable<string> values) : 
 /// <summary>Any number of up to 32 names (all on at first): checkboxes under a header. <c>Value</c> is a bit per name.</summary>
 public sealed class ChoicesNode(params string[] values) : ValueNode<uint>((uint)((1UL << values.Length) - 1))
 {
+    /// <summary>Chinese names shown next to each checkbox; Values stay the stable identifiers that are saved.</summary>
+    public string[]? DisplayNames { get; set; }
+
     public bool this[int index] => (Value & (1u << index)) != 0;
 
     protected internal override void Draw(IOverlayDraw ui, string label)
     {
         // Content always goes out: LECE skips it natively while the header is closed.
         ui.BeginCollapsingHeader(label);
+        string[] shown = DisplayNames is { } names && names.Length == values.Length ? names : values;
         for (int i = 0; i < values.Length; i++)
         {
             bool on = this[i];
             if (i % 3 != 0) ui.SameLine(150f * (i % 3));
-            if (ui.Checkbox(values[i], ref on)) Value = on ? Value | (1u << i) : Value & ~(1u << i);
+            if (ui.Checkbox(shown[i], ref on)) Value = on ? Value | (1u << i) : Value & ~(1u << i);
         }
         ui.EndCollapsingHeader();
     }
@@ -230,7 +238,7 @@ public sealed class HotkeyNode(string key) : ValueNode<ushort>(Keys.Parse(key))
     protected internal override void Draw(IOverlayDraw ui, string label)
     {
         bool capturing = Capturing == this;
-        if (ui.Button((capturing ? "Press a key (Esc: cancel)" : $"{label}: {Name}") + "###key")) Capturing = capturing ? null : this;
+        if (ui.Button((capturing ? "请按下按键（Esc 取消）" : $"{label}：{Name}") + "###key")) Capturing = capturing ? null : this;
     }
 
     protected internal override JsonNode? Save() => JsonValue.Create(Name);

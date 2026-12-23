@@ -5,10 +5,37 @@ namespace FilthyCheater.Client;
 internal enum MapIconKind : byte
 {
     Waypoint, Checkpoint, Exit, Shrine, Strongbox, Essence, Breach, Abyss, Ritual, Expedition, Legion, Blight, Harvest,
-    Delirium, Ultimatum, Heist, Syndicate, Incursion, Delve, Altar, Smuggler, Trial, Switch, Quest,
+    Delirium, Ultimatum, Heist, Syndicate, Incursion, Delve, Altar, Smuggler, Trial, Switch, Quest, MapOre,
 }
 
-internal readonly record struct MapIcon(MapIconKind Kind, string Label, float Gx, float Gy, float Wx, float Wy, float Wz);
+internal readonly record struct MapIcon(MapIconKind Kind, string Label, float Gx, float Gy, float Wx, float Wy, float Wz, uint EntityId = 0);
+
+/// <summary>
+/// Remember which minimap icons were already revealed, per area instance (area id + generation seed). The old set
+/// was cleared on every area change, so completed hidden icons came back after returning from the hideout to the
+/// same map instance, and entity ids from one area could collide with another area.
+/// </summary>
+internal sealed class IconRevealMemory
+{
+    const int MaxAreas = 24;
+    readonly Dictionary<string, HashSet<uint>> _sets = new(StringComparer.Ordinal);
+    readonly Queue<string> _order = new();
+
+    public HashSet<uint> ForArea(string? key)
+    {
+        if (string.IsNullOrEmpty(key)) return [];
+        if (_sets.TryGetValue(key, out HashSet<uint>? found)) return found;
+        HashSet<uint> set = [];
+        _sets[key] = set;
+        _order.Enqueue(key);
+        while (_sets.Count > MaxAreas && _order.Count > 0)
+        {
+            string oldest = _order.Dequeue();
+            if (!string.Equals(oldest, key, StringComparison.Ordinal)) _sets.Remove(oldest);
+        }
+        return set;
+    }
+}
 
 /// <summary>
 /// Map icons: every minimap icon of the area (the game's hidden ones too: strongboxes, shrines, essences, league
@@ -45,48 +72,149 @@ internal static class MapIcons
         ("T", OverlayColors.Rgba(255, 255, 160, 255)),  // Trial
         ("Sw", OverlayColors.Rgba(180, 180, 180, 255)), // Switch
         ("Q", OverlayColors.Rgba(120, 255, 255, 255)),  // Quest
+        ("Or", OverlayColors.Rgba(240, 205, 120, 255)), // MapOre (Settlers map ore, not Delve)
     ];
 
-    private static readonly uint ColOutline = OverlayColors.Rgba(8, 10, 14, 225);
-    private static readonly uint ColText = OverlayColors.Rgba(10, 10, 14, 255);
-    private static readonly uint ColBadgeBg = OverlayColors.Rgba(14, 16, 22, 205);
+    private static readonly uint BaseOutline = OverlayColors.Rgba(8, 10, 14, 225);
+    private static readonly uint BaseText = OverlayColors.Rgba(10, 10, 14, 255);
+    private static readonly uint BaseBadgeBg = OverlayColors.Rgba(14, 16, 22, 205);
+    private static float _opacity = 1f;
+    private static uint ColOutline = BaseOutline;
+    private static uint ColText = BaseText;
+    private static uint ColBadgeBg = BaseBadgeBg;
+
+    /// <summary>Scales only alpha of the icon layer, following the shared MapHack Opacity setting.</summary>
+    public static void SetOpacity(float opacity)
+    {
+        if (!float.IsFinite(opacity)) opacity = 1f;
+        opacity = Math.Clamp(opacity, 0.1f, 1f);
+        if (MathF.Abs(opacity - _opacity) < 0.0001f) return;
+        _opacity = opacity;
+        ColOutline = MapHackDraw.Fade(BaseOutline, opacity);
+        ColText = MapHackDraw.Fade(BaseText, opacity);
+        ColBadgeBg = MapHackDraw.Fade(BaseBadgeBg, opacity);
+    }
 
     // Substring of the minimap icon id -> kind and label; first match wins (order matters: "Strongbox" before "Heist").
     private static readonly (string Key, MapIconKind Kind, string Label)[] Rules =
     [
-        ("Waypoint", MapIconKind.Waypoint, "Waypoint"),
-        ("Checkpoint", MapIconKind.Checkpoint, "Checkpoint"),
-        ("AreaTransition", MapIconKind.Exit, "Exit"),
-        ("EntrancePortal", MapIconKind.Exit, "Exit"),
-        ("Stairs", MapIconKind.Exit, "Stairs"),
-        ("Shrine", MapIconKind.Shrine, "Shrine"),
-        ("Strongbox", MapIconKind.Strongbox, "Strongbox"),
-        ("Essence", MapIconKind.Essence, "Essence"),
-        ("Breach", MapIconKind.Breach, "Breach"),
-        ("Abyss", MapIconKind.Abyss, "Abyss"),
-        ("Ritual", MapIconKind.Ritual, "Ritual"),
-        ("Expedition", MapIconKind.Expedition, "Expedition"),
-        ("Legion", MapIconKind.Legion, "Legion"),
-        ("Blight", MapIconKind.Blight, "Blight"),
-        ("Harvest", MapIconKind.Harvest, "Harvest"),
-        ("Delirium", MapIconKind.Delirium, "Delirium"),
-        ("Ultimatum", MapIconKind.Ultimatum, "Ultimatum"),
-        ("Heist", MapIconKind.Heist, "Heist"),
-        ("Betrayal", MapIconKind.Syndicate, "Syndicate"),
-        ("Incursion", MapIconKind.Incursion, "Incursion"),
-        ("OreType", MapIconKind.Delve, "Delve"),
-        ("Delve", MapIconKind.Delve, "Delve"),
-        ("Altar", MapIconKind.Altar, "Altar"),
-        ("Smuggler", MapIconKind.Smuggler, "Smuggler's Cache"),
-        ("Sumggler", MapIconKind.Smuggler, "Smuggler's Cache"), // GGG typo in MinimapIcons.datc64
-        ("Labyrinth", MapIconKind.Trial, "Trial"),
-        ("Switch", MapIconKind.Switch, "Switch"),
-        ("Lever", MapIconKind.Switch, "Lever"),
-        ("Quest", MapIconKind.Quest, "Quest"),
+        ("Waypoint", MapIconKind.Waypoint, "传送点"),
+        ("Checkpoint", MapIconKind.Checkpoint, "检查点"),
+        ("AreaTransition", MapIconKind.Exit, "区域出口"),
+        ("EntrancePortal", MapIconKind.Exit, "区域出口"),
+        ("Stairs", MapIconKind.Exit, "楼梯"),
+        ("Shrine", MapIconKind.Shrine, "神龛"),
+        ("Strongbox", MapIconKind.Strongbox, "保险箱"),
+        ("Ritual", MapIconKind.Ritual, "仪式"),
+        ("Expedition", MapIconKind.Expedition, "先祖秘藏"),
+        ("Legion", MapIconKind.Legion, "永恒军团"),
+        ("Blight", MapIconKind.Blight, "凋落"),
+        ("Delirium", MapIconKind.Delirium, "惊悸迷雾"),
+        ("Heist", MapIconKind.Heist, "夺宝奇兵"),
+        ("Incursion", MapIconKind.Incursion, "穿越"),
+        ("Altar", MapIconKind.Altar, "祭坛"),
+        ("Smuggler", MapIconKind.Smuggler, "走私者秘藏"),
+        ("Sumggler", MapIconKind.Smuggler, "走私者秘藏"), // GGG typo in MinimapIcons.datc64
+        ("Labyrinth", MapIconKind.Trial, "试炼"),
+        ("Switch", MapIconKind.Switch, "开关"),
+        ("Lever", MapIconKind.Switch, "拉杆"),
+        ("Quest", MapIconKind.Quest, "任务"),
     ];
+
+    /// <summary>Setting names of the kinds ("shrine", "strongbox", ...), in MapIconKind order.</summary>
+    public static readonly string[] KindKeys = [.. Enum.GetNames<MapIconKind>().Select(n => n.ToLowerInvariant())];
+
+    /// <summary>Localized captions shown for each kind, in MapIconKind order; KindKeys stay the persisted setting values.</summary>
+    public static readonly string[] KindLabels =
+    [
+        "传送点", "检查点", "区域出口", "神龛", "保险箱", "精华", "裂隙", "深渊", "仪式", "先祖秘藏", "永恒军团", "凋落",
+        "庄园", "惊悸迷雾", "最后通牒", "夺宝奇兵", "不朽辛迪加", "穿越", "地心探索", "祭坛", "走私者秘藏", "试炼", "开关", "任务",
+        "矿藏",
+    ];
+    // OreType* is the five Settlers map-ore outcrops, not Delve. Keep their exact ids out of the Delve bucket;
+    // this also stops unrelated future "OreType..." icons being painted as Delve objectives.
+    private static readonly (string Id, MapIconKind Kind, string Label)[] ExactRules =
+    [
+        ("OreTypeVerisium", MapIconKind.MapOre, "矿藏"),
+        ("OreTypePetrifiedWood", MapIconKind.MapOre, "矿藏"),
+        ("OreTypeDemonCopper", MapIconKind.MapOre, "矿藏"),
+        ("OreTypeCrimsonIron", MapIconKind.MapOre, "矿藏"),
+        ("OreTypeBismuth", MapIconKind.MapOre, "矿藏"),
+        ("HarvestOshabiBoss", MapIconKind.Harvest, "古灵庄园"),
+        ("Essence", MapIconKind.Essence, "精华"),
+        ("Breach", MapIconKind.Breach, "裂隙"),
+        ("Abyss", MapIconKind.Abyss, "深渊"),
+        ("UltimatumAltar", MapIconKind.Ultimatum, "最后通牒"),
+        ("DelveMineralVein", MapIconKind.Delve, "地心探索"),
+        ("BetrayalSymbolCatarina", MapIconKind.Syndicate, "不朽辛迪加"),
+        ("BetrayalSymbolDjinn", MapIconKind.Syndicate, "不朽辛迪加"),
+        ("BetrayalSymbolCart", MapIconKind.Syndicate, "不朽辛迪加"),
+    ];
+
+    /// <summary>Bit per kind from the chosen names; not set means every kind.</summary>
+    public static uint Mask(IReadOnlyList<string>? names)
+    {
+        if (names is null) return uint.MaxValue;
+        uint mask = 0;
+        foreach (string n in names)
+        {
+            int i = Array.IndexOf(KindKeys, n.Trim().ToLowerInvariant());
+            if (i >= 0) mask |= 1u << i;
+        }
+        return mask;
+    }
+
+    /// <summary>
+    /// Hidden icons are shown before discovery, but once the game has revealed an icon it must not come back
+    /// when it turns hidden again after completion/opening. The area reset clears the remembered ids.
+    /// </summary>
+    public static bool ShouldDraw(MinimapIconInfo icon, bool includeHidden, HashSet<uint> revealed)
+    {
+        if (string.IsNullOrEmpty(icon.IconId)) return false;
+        if (!icon.IsHidden)
+        {
+            if (icon.EntityId != 0) revealed.Add(icon.EntityId);
+            return true;
+        }
+        return includeHidden && !revealed.Contains(icon.EntityId);
+    }
+
+    /// <summary>
+    /// Some completed events keep the game's minimap icon visible (IsHidden stays false). A claimed map shrine
+    /// keeps life 1 but is no longer targetable; an idle shrine is targetable. Delve veins and Settlers map ores
+    /// use the same interaction-target rule; a defeated Syndicate member is no longer alive.
+    /// </summary>
+    public static bool IsCompletedEntityIcon(MapIconKind kind, bool hasEntity, bool isAlive, bool isTargetable)
+    {
+        if (!hasEntity) return false;
+        return kind switch
+        {
+            MapIconKind.Shrine or MapIconKind.Delve or MapIconKind.MapOre => !isTargetable,
+            MapIconKind.Syndicate => !isAlive,
+            _ => false,
+        };
+    }
 
     public static bool TryClassify(string iconId, out MapIconKind kind, out string label)
     {
+        // "Some monster is here" markers are shared by many mechanics (BlightMonster is also baked into every
+        // Breach Hive Hiveborn) and are not league objectives. Drawing them as Blight used to cover a Hive with
+        // "凋落" labels; targets already skip any icon id containing "Monster" for the same reason.
+        if (iconId.Contains("Monster", StringComparison.OrdinalIgnoreCase))
+        {
+            kind = default;
+            label = string.Empty;
+            return false;
+        }
+        foreach (var (id, exactKind, exactLabel) in ExactRules)
+        {
+            if (iconId.Equals(id, StringComparison.OrdinalIgnoreCase))
+            {
+                kind = exactKind;
+                label = exactLabel;
+                return true;
+            }
+        }
         foreach (var (key, k, l) in Rules)
         {
             if (iconId.Contains(key, StringComparison.OrdinalIgnoreCase))
@@ -106,6 +234,7 @@ internal static class MapIcons
     {
         foreach (MapIcon o in list)
         {
+            if (icon.EntityId != 0 && o.EntityId == icon.EntityId) return;
             if (o.Kind == icon.Kind && MathF.Abs(o.Gx - icon.Gx) <= 3f && MathF.Abs(o.Gy - icon.Gy) <= 3f) return;
         }
         list.Add(icon);
@@ -123,7 +252,8 @@ internal static class MapIcons
             if (sx < -16f || sx > w + 16f || sy < -16f || sy > h + 16f) continue;
             drawn++;
 
-            var (glyph, col) = Style[(int)icon.Kind];
+            var (glyph, baseCol) = Style[(int)icon.Kind];
+            uint col = MapHackDraw.Fade(baseCol, _opacity);
             float r = (glyph.Length > 1 ? 9f : 7.5f) * scale;
             ui.DrawCircle(sx, sy, r + 1.6f, ColOutline, filled: true, segments: 14);
             ui.DrawCircle(sx, sy, r, col, filled: true, segments: 14);
@@ -132,10 +262,12 @@ internal static class MapIcons
             // Names only on the large map: in the world view the glyphs alone keep the screen readable.
             if (labels && large && icon.Label.Length > 0)
             {
-                float lx = sx + r + 4f, ly = sy - 8f;
-                float lw = icon.Label.Length * 6.8f + 8f;
-                ui.DrawRect(lx, ly, lx + lw, ly + 16f, ColBadgeBg, filled: true, rounding: 3f);
-                ui.DrawText(lx + 4f, ly + 1f, col, icon.Label);
+                float lx = sx + r + 4f, ly = sy - 10f;
+                OverlayVec2 measured = ui.CalcTextSize(icon.Label);
+                float lw = measured.X + 8f;
+                float lh = measured.Y + 6f;
+                ui.DrawRect(lx, ly, lx + lw, ly + lh, ColBadgeBg, filled: true, rounding: 3f);
+                ui.DrawText(lx + 4f, ly + 3f, col, icon.Label);
             }
         }
     }

@@ -166,7 +166,7 @@ public sealed class SettingsContainer
         {
             // The next save would overwrite it: keep the player's file.
             File.Copy(path, path + ".broken", true);
-            DebugWindow.LogError($"{Path.GetFileName(path)} is not valid JSON, kept as .broken, defaults used: {e.Message}", 10f);
+            DebugWindow.LogError($"{Path.GetFileName(path)} 不是有效的 JSON，已保留为 .broken 并使用默认值：{e.Message}", 10f);
         }
     }
 

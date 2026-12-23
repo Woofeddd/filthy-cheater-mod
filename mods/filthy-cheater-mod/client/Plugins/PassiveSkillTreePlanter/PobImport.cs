@@ -73,7 +73,7 @@ internal static partial class PobImport
         {
             using HttpResponseMessage answer = await Web.Value.GetAsync($"http://poeurl.com/{brief.Groups["id"].Value}", HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
             string to = answer.Headers.Location?.OriginalString ?? "";
-            return PassiveTree.NodesOf(to) is not null ? [new Tree("", to, true)] : throw new InvalidDataException("poeurl.com does not know this link");
+            return PassiveTree.NodesOf(to) is not null ? [new Tree("", to, true)] : throw new InvalidDataException("poeurl.com 无法识别此链接");
         }
         string code = RawUrl(text) is not { } url ? text : await Get(url).ConfigureAwait(false);
         return Trees(code);
@@ -108,8 +108,8 @@ internal static partial class PobImport
             using var reader = XmlReader.Create(xml, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
             build = XElement.Load(reader);
         }
-        catch (Exception e) when (e is FormatException or XmlException) { throw new InvalidDataException("not a Path of Building code (is it complete?)", e); }
-        if (build.Name.LocalName != "PathOfBuilding") throw new InvalidDataException("a build of another game");
+        catch (Exception e) when (e is FormatException or XmlException) { throw new InvalidDataException("不是有效的 Path of Building 代码（是否完整？）", e); }
+        if (build.Name.LocalName != "PathOfBuilding") throw new InvalidDataException("这是其他游戏的构筑");
         XElement[] specs = [.. build.Elements("Tree").Elements("Spec")];
         int active = (int)Number(build.Element("Tree")?.Attribute("activeSpec")) - 1;
         if (active < 0 || active >= specs.Length) active = 0;
@@ -123,7 +123,7 @@ internal static partial class PobImport
             if (url is null || PassiveTree.NodesOf(url) is null) continue;
             trees.Add(new Tree(ColorCode.Replace(specs[i].Attribute("title")?.Value ?? "", "").Trim(), url, i == active));
         }
-        return trees.Count > 0 ? trees : throw new InvalidDataException("the build has no passive tree");
+        return trees.Count > 0 ? trees : throw new InvalidDataException("此构筑没有天赋树");
 
         static uint Number(XAttribute? attribute) => uint.TryParse(attribute?.Value, out uint n) ? n : 0;
     }
@@ -137,7 +137,7 @@ internal static partial class PobImport
         for (int read; (read = unpacked.Read(part)) > 0;)
         {
             xml.Write(part, 0, read);
-            if (xml.Length > LargestBuild) throw new InvalidDataException("the build is too large");
+            if (xml.Length > LargestBuild) throw new InvalidDataException("构筑数据过大");
         }
         return Encoding.UTF8.GetString(xml.GetBuffer(), 0, (int)xml.Length);
     }

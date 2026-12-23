@@ -12,7 +12,13 @@ internal sealed class XPBarSettings : ISettings
 /// <summary>Level and percent to the next one, on the game's experience bar.</summary>
 internal sealed class XPBar : BaseSettingsPlugin<XPBarSettings>
 {
-    public XPBar() => Description = "Level and percent of the experience bar as text at the bottom of the screen.";
+    public override bool WantsEntitySnapshots => false;
+
+    public XPBar()
+    {
+        Name = "经验条";
+        Description = "在屏幕底部以文字显示等级和经验条百分比。";
+    }
 
     public override void Render()
     {

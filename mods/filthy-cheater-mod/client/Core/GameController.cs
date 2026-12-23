@@ -78,7 +78,7 @@ public sealed class GameController
     public SoundController SoundController { get; }
 
     /// <summary>Runs the coroutines, on the game thread.</summary>
-    public Runner MainRunner { get; } = new("Main");
+    public Runner MainRunner { get; } = new("主流程");
 
     /// <summary>What only the server knows; empty where the mod's server half is missing.</summary>
     public ServerData Server { get; }

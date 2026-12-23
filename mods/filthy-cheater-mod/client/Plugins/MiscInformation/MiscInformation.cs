@@ -6,13 +6,19 @@ namespace FilthyCheater.Client;
 
 internal sealed class MiscInformationSettings : ISettings
 {
+    [Menu("背景颜色")]
     public ColorNode BackgroundColor { get; set; } = new(0, 0, 0);
+    [Menu("区域文字颜色")]
     public ColorNode AreaTextColor { get; set; } = new(140, 200, 255);
+    [Menu("每小时经验文字颜色")]
     public ColorNode XphTextColor { get; set; } = new(220, 190, 130);
+    [Menu("升级剩余时间颜色")]
     public ColorNode TimeLeftColor { get; set; } = new(220, 190, 130);
+    [Menu("帧率文字颜色")]
     public ColorNode FpsTextColor { get; set; } = new(220, 190, 130);
+    [Menu("计时器文字颜色")]
     public ColorNode TimerTextColor { get; set; } = new(220, 190, 130);
-    [Menu("Toggle key", "F10 in ExileApi, which is Auto Keys' here.")]
+    [Menu("切换键", "在 ExileApi 中为 F10；在本 mod 中该键属于自动按键。")]
     public HotkeyNode ToggleKey { get; set; } = new("");
     public ToggleNode Enable { get; set; } = new(true);
 }
@@ -20,6 +26,8 @@ internal sealed class MiscInformationSettings : ISettings
 /// <summary>Area, time in it, fps, ping and experience per hour with the level and party penalty.</summary>
 internal sealed class MiscInformation : BaseSettingsPlugin<MiscInformationSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     // Areas above level 70 count as less for experience.
     static readonly double[] EffectiveFrom71 = [70.94, 71.82, 72.64, 73.4, 74.1, 74.74, 75.32, 75.84, 76.3, 76.7, 77.04, 77.32, 77.54, 77.7, 77.85, 77.99];
     TimeCache<string[]>? _lines;
@@ -29,7 +37,8 @@ internal sealed class MiscInformation : BaseSettingsPlugin<MiscInformationSettin
 
     public MiscInformation()
     {
-        Description = "Left of the minimap: area, time, fps, ping, experience per hour. Hidden while the inventory is open.";
+        Name = "杂项信息";
+        Description = "小地图左侧：区域、时间、帧率、延迟、每小时经验。打开背包时隐藏。";
         Order = -50;
     }
 
@@ -57,17 +66,17 @@ internal sealed class MiscInformation : BaseSettingsPlugin<MiscInformationSettin
         {
             (_character, _startXp, _startedAt) = (me.CharacterName, me.Experience, Environment.TickCount64);
         }
-        if (me.Level >= ExperienceTable.MaxLevel) return [clock, "--h--m--s", "0.00 xp/h", ""];
+        if (me.Level >= ExperienceTable.MaxLevel) return [clock, "--时--分--秒", "0.00 经验/小时", ""];
         double got = me.Experience - _startXp, rate = got / Math.Max(1.0 / 3600, (Environment.TickCount64 - _startedAt) / 3_600_000.0);
         double next = ExperienceTable.At(me.Level + 1), left = next - me.Experience;
         var toLevel = TimeSpan.FromHours(Math.Min(9999, left / Math.Max(rate, 1)));
-        string timeLeft = rate > 1 ? $"{(int)toLevel.TotalHours}h {toLevel.Minutes:00}m {toLevel.Seconds:00}s to level up" : "-h -m -s  to level up";
+        string timeLeft = rate > 1 ? $"{(int)toLevel.TotalHours}时 {toLevel.Minutes:00}分 {toLevel.Seconds:00}秒后升级" : "-时 -分 -秒  后升级";
         double penalty = LevelPenalty(me.Level, GameController.Area?.AreaLevel ?? me.Level) * PartyPenalty(me.Level, GameController.Server.OtherLevels);
         double percent = got / Math.Max(1, next - ExperienceTable.At(me.Level));
         return
         [
-            clock, timeLeft, $"{Hud.ToShorten(rate, "0.00")} xp/h  *{(penalty * 100).ToString("0", CultureInfo.InvariantCulture)}%",
-            $"Got: {Hud.ToShorten(got, "0.00")} ({(percent * 100).ToString("0.000", CultureInfo.InvariantCulture)}%)  Left: {Hud.ToShorten(left, "0.00")}",
+            clock, timeLeft, $"{Hud.ToShorten(rate, "0.00")} 经验/小时  *{(penalty * 100).ToString("0", CultureInfo.InvariantCulture)}%",
+            $"已获取：{Hud.ToShorten(got, "0.00")}（{(percent * 100).ToString("0.000", CultureInfo.InvariantCulture)}%）  剩余：{Hud.ToShorten(left, "0.00")}",
         ];
     }
 
@@ -97,8 +106,8 @@ internal sealed class MiscInformation : BaseSettingsPlugin<MiscInformationSettin
         int? ping = GameController.Server.Ping;
         (string Text, uint Color)[] left =
         [
-            (lines[0], Settings.TimerTextColor), ($"fps:({Graphics.LowLevel.State.Fps:0})", Settings.FpsTextColor),
-            ($"ping:({(ping is null ? "-" : ping)})", Settings.FpsTextColor),
+            (lines[0], Settings.TimerTextColor), ($"帧率：({Graphics.LowLevel.State.Fps:0})", Settings.FpsTextColor),
+            ($"延迟：({(ping is null ? "-" : ping)})", Settings.FpsTextColor),
         ];
         (string Text, uint Color)[] right =
         [

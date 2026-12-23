@@ -5,14 +5,15 @@ namespace FilthyCheater.Client;
 
 internal sealed class SkillDpsSettings : ISettings
 {
-    [Menu("Font Size")]
+    [Menu("字体大小")]
     public RangeNode<int> FontSize { get; set; } = new(15, 1, 50);
-    [Menu("Font Color")]
+    [Menu("字体颜色")]
     public ColorNode FontColor { get; set; } = new(216, 216, 216);
-    [Menu("Background Color")]
+    [Menu("背景颜色")]
     public ColorNode BackgroundColor { get; set; } = new(0, 0, 0);
-    [Menu("Border Color")]
+    [Menu("边框颜色")]
     public ColorNode BorderColor { get; set; } = new(146, 107, 43);
+    [Menu("更新间隔（毫秒）")]
     public RangeNode<int> UpdateInterval { get; set; } = new(1000, 100, 3000);
     public ToggleNode Enable { get; set; } = new(true);
 }
@@ -20,14 +21,16 @@ internal sealed class SkillDpsSettings : ISettings
 /// <summary>The character panel's damage of each skill, over its place on the skill bar.</summary>
 internal sealed class SkillDps : BaseSettingsPlugin<SkillDpsSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     const float BoxHeight = 15f;
     (string Text, Vector2 Min, Vector2 Max)[] _boxes = [];
     long _next;
 
     public SkillDps()
     {
-        Name = "Skill DPS";
-        Description = "Damage over each skill on the bar, as the character panel shows it (from the mod's server half).";
+        Name = "技能 DPS";
+        Description = "在技能栏每个技能上方显示角色面板中的伤害（来自本 mod 的服务端部分）。";
     }
 
     public override void Tick()

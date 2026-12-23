@@ -22,19 +22,19 @@ internal static class ChestRules
     // Part of the path after DelveChests/, first match wins. {0}: what follows the part.
     static readonly (string Part, IconShape Shape, int Sprite, uint Color, string Text)[] DelveRules =
     [
-        ("PathCurrency", IconShape.Star, Arcanist, Orange, "Currency"), ("PathTrinkets", IconShape.Diamond, Jeweller, GreenYellow, "Jew"),
+        ("PathCurrency", IconShape.Star, Arcanist, Orange, "通货"), ("PathTrinkets", IconShape.Diamond, Jeweller, GreenYellow, "珠宝"),
         ("PathArmour", IconShape.Square, Armoury, GreenYellow, "{0}"), ("PathWeapon", IconShape.Triangle, Artisan, GreenYellow, "{0}"),
         ("PathGeneric", IconShape.Square, Strongbox, GreenYellow, "{0}"),
         ("DelveAzuriteVein", IconShape.Hexagon, Divination, GreenYellow, "{name}"), ("DelveMiningSuppliesDynamite", IconShape.Triangle, Artisan, GreenYellow, "{name}"),
         ("DelveMiningSuppliesFlares", IconShape.Circle, Ellipse, Yellow, "{name}"),
-        ("DynamiteWeapon", IconShape.Triangle, Arsenal, LightGray, "W {0}"), ("DynamiteTrinkets", IconShape.Diamond, Jeweller, GreenYellow, "J {0}"),
-        ("DynamiteArmour", IconShape.Square, Armoury, LightGray, "A {0}"), ("DynamiteGeneric", IconShape.Square, Strongbox, WhiteSmoke, "G {0}"),
-        ("DynamiteCurrency", IconShape.Star, Arcanist, Orange, "${0}"), ("Dynamite", IconShape.Hexagon, Cartographer, Aqua, "{name}"),
+        ("DynamiteWeapon", IconShape.Triangle, Arsenal, LightGray, "武器 {0}"), ("DynamiteTrinkets", IconShape.Diamond, Jeweller, GreenYellow, "珠宝 {0}"),
+        ("DynamiteArmour", IconShape.Square, Armoury, LightGray, "护甲 {0}"), ("DynamiteGeneric", IconShape.Square, Strongbox, WhiteSmoke, "通用 {0}"),
+        ("DynamiteCurrency", IconShape.Star, Arcanist, Orange, "通货 {0}"), ("Dynamite", IconShape.Hexagon, Cartographer, Aqua, "{name}"),
         ("DelveChestGem", IconShape.Diamond, Gemcutter, GreenYellow, "{path}"), ("Resonator", IconShape.Hexagon, Divination, Orange, "{path}"),
-        ("DelveChestTrinkets", IconShape.Diamond, Jeweller, Yellow, "Jew {0}"), ("DelveChestMap", IconShape.Hexagon, Cartographer, Aqua, "Maps {0}"),
-        ("DelveChestGenericDivination", IconShape.Hexagon, Divination, OrangeRed, "Div {0}"), ("DelveChestWeapon", IconShape.Triangle, Artisan, GreenYellow, "W {0}"),
-        ("DelveChestGeneric", IconShape.Square, Strongbox, WhiteSmoke, "G {0}"), ("DelveChestArmour", IconShape.Square, Armoury, GreenYellow, "A {0}"),
-        ("DelveChestCurrency", IconShape.Star, Arcanist, Yellow, "Cur {0}"),
+        ("DelveChestTrinkets", IconShape.Diamond, Jeweller, Yellow, "珠宝 {0}"), ("DelveChestMap", IconShape.Hexagon, Cartographer, Aqua, "地图 {0}"),
+        ("DelveChestGenericDivination", IconShape.Hexagon, Divination, OrangeRed, "命运卡 {0}"), ("DelveChestWeapon", IconShape.Triangle, Artisan, GreenYellow, "武器 {0}"),
+        ("DelveChestGeneric", IconShape.Square, Strongbox, WhiteSmoke, "通用 {0}"), ("DelveChestArmour", IconShape.Square, Armoury, GreenYellow, "护甲 {0}"),
+        ("DelveChestCurrency", IconShape.Star, Arcanist, Yellow, "通货 {0}"),
     ];
 
     // The common ones; every other fossil is pink.
@@ -52,7 +52,7 @@ internal static class ChestRules
         {
             bool big = path.Contains("Large");
             icon.Size = settings.SizeBreachChestIcon;
-            Set(big ? IconShape.Hexagon : IconShape.Square, big ? Divination : Ornate, Breach, big ? "Big Breach" : "Breach chest");
+            Set(big ? IconShape.Hexagon : IconShape.Square, big ? Divination : Ornate, Breach, big ? "大型裂隙" : "裂隙宝箱");
         }
         else if (path.Contains("/Abyss/AbyssFinal")) Set(IconShape.Hexagon, Ornate, GreenYellow, name);
         else if (path.Contains("Metadata/Chests/AbyssChest")) Set(IconShape.Hexagon, Divination, GreenYellow, "");

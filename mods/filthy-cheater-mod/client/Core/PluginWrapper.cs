@@ -27,8 +27,8 @@ public sealed class PluginWrapper
         plugin.SetApi(game, _graphics, manager);
         _nodes = [.. SettingsParser.Nodes(plugin._Settings)];
         Hotkeys = [.. _nodes.OfType<HotkeyNode>()];
-        TickDebugInformation = new($"{plugin.Name} [P]", "Tick");
-        RenderDebugInformation = new($"{plugin.Name} [R]", "Render");
+        TickDebugInformation = new($"{plugin.Name} [P]", "每帧逻辑更新");
+        RenderDebugInformation = new($"{plugin.Name} [R]", "每帧渲染");
     }
 
     public IPlugin Plugin { get; }
@@ -91,7 +91,7 @@ public sealed class PluginWrapper
         if (!_dirty && !force) return;
         _dirty = false;
         try { _game.Settings.Save(InternalName, Plugin._Settings); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { DebugWindow.LogError($"{Name}: settings not saved: {e.Message}"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { DebugWindow.LogError($"{Name}：设置未保存：{e.Message}"); }
     }
 
     void SettingChanged()
@@ -107,7 +107,7 @@ public sealed class PluginWrapper
             Call("Initialise", () =>
             {
                 _initialised = Plugin.Initialise();
-                if (!_initialised) Error = "Initialise said no";
+                if (!_initialised) Error = "初始化未通过";
             });
         }
         if (!Running) return;
@@ -142,16 +142,16 @@ public sealed class PluginWrapper
         _game.PluginMilliseconds += debug.Tick;
         if (debug.Tick > _game.Core.CriticalTimeForPlugin)
         {
-            DebugWindow.LogError($"{debug.Name}: {debug.Tick:0} ms in one frame (Core > Performance)", 3f);
+            DebugWindow.LogError($"{debug.Name}：单帧耗时 {debug.Tick:0} 毫秒（核心 > 性能）", 3f);
         }
     }
 
     internal void DrawSettings(IOverlayDraw ui)
     {
-        if (Error is not null) ui.TextColored(OverlayColors.Bad, $"Stopped: {Error}. Turn it off and on to try again.");
+        if (Error is not null) ui.TextColored(OverlayColors.Bad, $"已停止：{Error}。请将其关闭后再开启以重试。");
         if (Plugin.Description.Length > 0) ui.TextWrapped(Plugin.Description, OverlayColors.Muted);
         if (_menuBroken) return;
-        _graphics.Begin(ui);
+        _graphics.Begin(ui, panel: true);
         try
         {
             Plugin.DrawSettings();
@@ -178,10 +178,10 @@ public sealed class PluginWrapper
 
     void Failed(string what, Exception e)
     {
-        DebugWindow.LogError($"{Name}.{what}: {e.GetType().Name}: {e.Message}");
+        DebugWindow.LogError($"{Name}.{what}：{e.GetType().Name}：{e.Message}");
         long now = Environment.TickCount64;
         if (now - _lastError > ErrorWindowMs) _errors = 0;
         _lastError = now;
-        if (++_errors >= MaxErrors) Error = $"{what} threw {e.GetType().Name}: {e.Message}";
+        if (++_errors >= MaxErrors) Error = $"调用 {what} 时抛出 {e.GetType().Name}：{e.Message}";
     }
 }

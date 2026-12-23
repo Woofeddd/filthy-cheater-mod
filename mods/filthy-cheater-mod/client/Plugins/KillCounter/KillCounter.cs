@@ -5,11 +5,17 @@ namespace FilthyCheater.Client;
 
 internal sealed class KillCounterSettings : ISettings
 {
+    [Menu("在城镇中显示")]
     public ToggleNode ShowInTown { get; set; } = new(false);
+    [Menu("显示明细")]
     public ToggleNode ShowDetail { get; set; } = new(true);
+    [Menu("文字颜色")]
     public ColorNode TextColor { get; set; } = new(220, 190, 130);
+    [Menu("背景颜色")]
     public ColorNode BackgroundColor { get; set; } = new(0, 0, 0);
+    [Menu("标签文字大小")]
     public RangeNode<int> LabelTextSize { get; set; } = new(16, 10, 20);
+    [Menu("击杀数文字大小")]
     public RangeNode<int> KillsTextSize { get; set; } = new(16, 10, 20);
     public ToggleNode Enable { get; set; } = new(false);
 }
@@ -26,7 +32,8 @@ internal sealed class KillCounter : BaseSettingsPlugin<KillCounterSettings>
 
     public KillCounter()
     {
-        Description = "Left of the minimap: kills by rarity, in the area and (in the session). Hidden while F10 is held.";
+        Name = "击杀统计";
+        Description = "小地图左侧：按稀有度统计本区域及本次会话的击杀数。按住 F10 时隐藏。";
         Order = -10;
     }
 
@@ -58,7 +65,7 @@ internal sealed class KillCounter : BaseSettingsPlugin<KillCounterSettings>
         PluginPanel panel = GameController.LeftPanel;
         Vector2 at = panel.StartDrawPoint;
         float counts = Graphics.Scale(Settings.KillsTextSize), label = Graphics.Scale(Settings.LabelTextSize);
-        string text = $"kills: {_kills} ({_before + _kills})";
+        string text = $"击杀：{_kills}（{_before + _kills}）";
         Vector2 size = Graphics.MeasureText(text, label);
         float width = size.X, detail = 0f;
         if (Settings.ShowDetail)

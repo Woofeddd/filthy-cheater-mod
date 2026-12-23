@@ -6,23 +6,23 @@ namespace FilthyCheater.Client;
 
 internal sealed class AdvancedUberLabLayoutSettings : ISettings
 {
-    [Menu("Lab Type")]
-    public ListNode LabType { get; set; } = new("uber", "normal", "cruel", "merciless", "uber");
-    [Menu("Auto Lab Detection", "Entering a Labyrinth chooses its type.")]
+    [Menu("迷宫类型")]
+    public ListNode LabType { get; set; } = new("uber", "normal", "cruel", "merciless", "uber") { DisplayNames = ["普通迷宫", "残酷迷宫", "无情迷宫", "终极迷宫"] };
+    [Menu("自动识别迷宫类型", "进入迷宫时自动选择其类型。")]
     public ToggleNode AutoLabDetection { get; set; } = new(true);
-    [Menu("Position X")]
+    [Menu("X 坐标")]
     public RangeNode<float> X { get; set; } = new(500f, 0f, 2000f);
-    [Menu("Position Y")]
+    [Menu("Y 坐标")]
     public RangeNode<float> Y { get; set; } = new(0f, 0f, 2000f);
-    [Menu("Opacity")]
+    [Menu("不透明度")]
     public RangeNode<float> Transparency { get; set; } = new(255f, 0f, 255f);
-    [Menu("Size")]
+    [Menu("大小")]
     public RangeNode<float> Size { get; set; } = new(100f, 10f, 300f);
-    [Menu("Toggle Display")]
+    [Menu("切换显示")]
     public HotkeyNode ToggleDraw { get; set; } = new("Delete");
-    [Menu("Force Reload", "The original's key is Insert, which opens LECE's menu.")]
+    [Menu("强制重新加载", "原版使用 Insert 键，但该键会打开 LECE 的菜单。")]
     public HotkeyNode Reload { get; set; } = new("None");
-    [Menu("Show the layout")]
+    [Menu("显示布局图")]
     public ToggleNode ShowImage { get; set; } = new(false);
     public ToggleNode Enable { get; set; } = new(true);
 }
@@ -31,15 +31,21 @@ internal sealed class AdvancedUberLabLayoutSettings : ISettings
 /// which shows the official servers' Labyrinth; this one draws the layout of the server you play on.</summary>
 internal sealed class AdvancedUberLabLayout : BaseSettingsPlugin<AdvancedUberLabLayoutSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     const float Width = 841f, Height = 270f, Margin = 45f, Top = 40f;
     static readonly (string Secret, string Text)[] Names =
     [
-        ("gold_key", "Golden Key"), ("gold_door", "Golden Door"), ("gold_door_modal", "Golden Door"), ("silver_key", "Silver Key"),
-        ("silver_door", "Silver Door"), ("trinket", "Trinket"), ("secret_passage", "Secret Passage"), ("secret_minotaur", "Argus"),
-        ("secret_gauntlet", "Gauntlet"), ("secret_hidden", "Hidden Chest"), ("secret_puzzle", "Puzzle"), ("secret_payload", "Escort"),
+        ("gold_key", "黄金钥匙"), ("gold_door", "黄金门"), ("gold_door_modal", "黄金门"), ("silver_key", "白银钥匙"),
+        ("silver_door", "白银门"), ("trinket", "饰品"), ("secret_passage", "秘密通道"), ("secret_minotaur", "阿格斯"),
+        ("secret_gauntlet", "陷阱挑战"), ("secret_hidden", "隐藏宝箱"), ("secret_puzzle", "谜题"), ("secret_payload", "护送"),
     ];
 
-    public AdvancedUberLabLayout() => Description = "The day's Labyrinth on your server. Shows itself in a Labyrinth and its plaza; the key shows it anywhere.";
+    public AdvancedUberLabLayout()
+    {
+        Name = "高级迷宫布局";
+        Description = "显示你所玩游戏服务器当天的迷宫布局。在迷宫及其广场中会自动显示；按快捷键可在任意位置显示。";
+    }
 
     public override void OnLoad()
     {
@@ -78,11 +84,12 @@ internal sealed class AdvancedUberLabLayout : BaseSettingsPlugin<AdvancedUberLab
         Graphics.DrawBox(min, max, OverlayColors.Rgba(12, 12, 14, alpha));
         float scale = Graphics.Scale(15);
         TimeSpan reset = DateTime.UtcNow.Date.AddDays(1) - DateTime.UtcNow;
-        Graphics.DrawText("Reset in: " + reset.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture), min + new Vector2(10f, 5f), white, scale);
-        Graphics.DrawText($"{DateTime.UtcNow:yyyy-MM-dd}_{Settings.LabType.Value}", new Vector2(max.X - 10f, min.Y + 5f), white, scale, FontAlign.Right);
+        Graphics.DrawText("距重置：" + reset.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture), min + new Vector2(10f, 5f), white, scale);
+        string labName = Settings.LabType.DisplayNames is { } labNames && Settings.LabType.Index >= 0 ? labNames[Settings.LabType.Index] : Settings.LabType.Value;
+        Graphics.DrawText($"{DateTime.UtcNow:yyyy-MM-dd}_{labName}", new Vector2(max.X - 10f, min.Y + 5f), white, scale, FontAlign.Right);
         if (GameController.Server.Labyrinth is not { Rooms.Count: > 0 } layout || layout.Difficulty != Settings.LabType.Index + 1)
         {
-            Graphics.DrawText("Waiting for the server's layout", (min + max) / 2f, white, scale, FontAlign.Center);
+            Graphics.DrawText("正在等待服务器发送布局", (min + max) / 2f, white, scale, FontAlign.Center);
             return;
         }
 
@@ -115,7 +122,7 @@ internal sealed class AdvancedUberLabLayout : BaseSettingsPlugin<AdvancedUberLab
 
     internal static IEnumerable<string> Texts(LabyrinthRoom room)
     {
-        if (room.Izaro > 0) yield return $"Izaro {room.Izaro}";
+        if (room.Izaro > 0) yield return $"伊泽洛 {room.Izaro}";
         if (room.Name.Length > 0) yield return room.Name;
         foreach (string s in room.Secrets)
         {

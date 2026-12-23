@@ -15,7 +15,7 @@ internal sealed record StashFilter(string Name, string Submenu, Func<ItemFacts, 
         string[] sections = line.Replace("\t", " ").Split(':', 3, StringSplitOptions.TrimEntries);
         if (sections.Length < 2 || sections[0].Length == 0)
         {
-            error = "no \"name:\" at its start";
+            error = "开头缺少 \"名称:\"";
             return null;
         }
         var all = new List<Func<ItemFacts, bool>>();
@@ -26,7 +26,7 @@ internal sealed record StashFilter(string Name, string Submenu, Func<ItemFacts, 
             {
                 if (Condition(part) is not { } condition)
                 {
-                    error = $"\"{part}\" is not a condition";
+                    error = $"\"{part}\" 不是有效的条件";
                     return null;
                 }
                 any.Add(condition);
@@ -35,7 +35,7 @@ internal sealed record StashFilter(string Name, string Submenu, Func<ItemFacts, 
         }
         // An empty filter would take everything.
         if (all.Count > 0) return new StashFilter(sections[0], sections.Length == 3 ? sections[2] : "", item => all.All(c => c(item)));
-        error = "no conditions";
+        error = "没有条件";
         return null;
     }
 

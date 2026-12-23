@@ -5,22 +5,23 @@ namespace FilthyCheater.Client;
 
 internal sealed class MapIconsSettings : ISettings
 {
-    [Menu("Draw Monster")]
+    [Menu("绘制怪物")]
     public ToggleNode DrawMonsters { get; set; } = new(false);
-    [Menu("Icons on minimap", "Only with Draw Only On Large Map off.")]
+    [Menu("小地图上的图标", "仅在“仅在大地图上显示”关闭时生效。")]
     public ToggleNode IconsOnMinimap { get; set; } = new(true);
-    [Menu("Icons on large map")]
+    [Menu("大地图上的图标")]
     public ToggleNode IconsOnLargeMap { get; set; } = new(true);
-    [Menu("Z for text")]
+    [Menu("文字 Z 偏移")]
     public RangeNode<float> ZForText { get; set; } = new(-10f, -50f, 50f);
-    [Menu("Hidden monster icon size", "The dot on a monster that is there but not yet visible, as a share of the icon.")]
+    [Menu("隐藏怪物图标大小", "尚未可见但已存在的怪物上显示的小圆点，作为图标大小的比例。")]
     public RangeNode<float> HideSize { get; set; } = new(1f, 0f, 1f);
-    [Menu("Large map zoom", "Only if the game's own zoom can't be read: until the icons sit on their places.")]
+    [Menu("大地图缩放", "仅在读不到游戏自身缩放时使用：使图标落在正确位置。")]
     public RangeNode<float> LargeMapZoom { get; set; } = new(1f, 0.3f, 3f);
-    [Menu("Minimap zoom", "The same for the small minimap.")]
+    [Menu("小地图缩放", "小地图使用的对应缩放。")]
     public RangeNode<float> MinimapZoom { get; set; } = new(1f, 0.3f, 3f);
+    [Menu("仅在大地图上显示")]
     public ToggleNode DrawOnlyOnLargeMap { get; set; } = new(true);
-    [Menu("Draw Not Valid", "Also what is out of sight, where it was last.")]
+    [Menu("绘制失效目标", "也显示视野外、按上次位置绘制的目标。")]
     public ToggleNode DrawNotValid { get; set; } = new(true);
     public ToggleNode Enable { get; set; } = new(false);
 }
@@ -35,7 +36,8 @@ internal sealed class MinimapIcons : BaseSettingsPlugin<MapIconsSettings>
 
     public MinimapIcons()
     {
-        Description = "Icons for chests, shrines, exits, NPCs and (if on) monsters on the map. IconsBuilder decides which, and must be on.";
+        Name = "小地图图标";
+        Description = "在地图上为宝箱、神龛、出口、NPC 以及（开启时）怪物显示图标。由图标生成器决定显示哪些图标，且必须开启它。";
         _largeMap = new(() => MapView.IsLargeMapOpen(GameController), 200);
     }
 

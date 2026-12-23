@@ -9,106 +9,110 @@ namespace FilthyCheater.Client;
 
 internal sealed class RadarSettings : ISettings
 {
-    [Menu("Reload", "Reads targets.json again.")]
+    [Menu("重新加载", "重新读取 targets.json。")]
     public ButtonNode Reload { get; set; } = new();
     public ToggleNode Enable { get; set; } = new(true);
+    [Menu("自定义缩放")]
     public RangeNode<float> CustomScale { get; set; } = new(1f, 0.1f, 10f);
+    [Menu("绘制可行走地图")]
     public ToggleNode DrawWalkableMap { get; set; } = new(true);
+    [Menu("地形颜色")]
     public ColorNode TerrainColor { get; set; } = new(150, 150, 150, 150);
-    [Menu("Maximum map texture dimension")]
+    [Menu("地图纹理最大尺寸")]
     public RangeNode<int> MaximumMapTextureDimension { get; set; } = new(4096, 100, 4096);
+    [Menu("路径数量上限")]
     public RangeNode<int> MaximumPathCount { get; set; } = new(1000, 0, 1000);
 
-    [Menu("Pathfinding", 1)]
+    [Menu("寻路", 1)]
     public EmptyNode PathfindingRoot { get; set; } = new();
-    [Menu("Show paths to targets on map", 11, 1)]
+    [Menu("在地图上显示通往目标的路径", 11, 1)]
     public ToggleNode ShowPathsToTargetsOnMap { get; set; } = new(true);
-    [Menu("Default map path color", 12, 1)]
+    [Menu("地图路径默认颜色", 12, 1)]
     public ColorNode DefaultMapPathColor { get; set; } = new(0, 128, 0);
-    [Menu("Use rainbow colors for map paths", 13, 1)]
+    [Menu("地图路径使用彩虹色", 13, 1)]
     public ToggleNode UseRainbowColorsForMapPaths { get; set; } = new(true);
-    [Menu("Show all targets", "The names of all terrain tiles, to find names for targets.json.", 14, 1)]
+    [Menu("显示所有目标", "显示所有地形图块的名称，便于为 targets.json 查找名称。", 14, 1)]
     public ToggleNode ShowAllTargets { get; set; } = new(false);
-    [Menu("Max target name count", "Show all targets: not those that are there more often.", 15, 1)]
+    [Menu("目标名称数量上限", "显示所有目标时，不显示出现次数超过此值的目标。", 15, 1)]
     public RangeNode<int> MaxTargetNameCount { get; set; } = new(10, 1, 100);
-    [Menu("Target name filter", "Show all targets and Show rooms: a regular expression.", 16, 1)]
+    [Menu("目标名称过滤器", "用于“显示所有目标”和“显示房间”的正则表达式。", 16, 1)]
     public TextNode TargetNameFilter { get; set; } = new();
-    [Menu("Show rooms", 17, 1)]
+    [Menu("显示房间", 17, 1)]
     public ToggleNode ShowRooms { get; set; } = new(false);
-    [Menu("Include tile paths as targets", "Show all targets: also the .tdt files.", 18, 1)]
+    [Menu("将图块路径也作为目标", "“显示所有目标”也会包含 .tdt 文件。", 18, 1)]
     public ToggleNode IncludeTilePathsAsTargets { get; set; } = new(true);
-    [Menu("Show selected targets", "The names of the targets from targets.json.", 19, 1)]
+    [Menu("显示选中的目标", "显示 targets.json 中目标的名称。", 19, 1)]
     public ToggleNode ShowSelectedTargets { get; set; } = new(true);
-    [Menu("Enable target name background", 20, 1)]
+    [Menu("启用目标名称背景", 20, 1)]
     public ToggleNode EnableTargetNameBackground { get; set; } = new(true);
-    [Menu("Target name color", 21, 1)]
+    [Menu("目标名称颜色", 21, 1)]
     public ColorNode TargetNameColor { get; set; } = new(238, 130, 238);
-    [Menu("Show path legend", 22, 1)]
+    [Menu("显示路径图例", 22, 1)]
     public ToggleNode ShowPathLegend { get; set; } = new(true);
-    [Menu("Path legend position X", 23, 1)]
+    [Menu("路径图例位置 X", 23, 1)]
     public RangeNode<int> PathLegendPositionX { get; set; } = new(100, 0, 4000);
-    [Menu("Path legend position Y", 24, 1)]
+    [Menu("路径图例位置 Y", 24, 1)]
     public RangeNode<int> PathLegendPositionY { get; set; } = new(100, 0, 4000);
 
-    [Menu("World paths", 2)]
+    [Menu("场景路径", 2)]
     public EmptyNode WorldPathRoot { get; set; } = new();
-    [Menu("Show paths to targets", 31, 2)]
+    [Menu("显示通往目标的路径", 31, 2)]
     public ToggleNode ShowPathsToTargets { get; set; } = new(true);
-    [Menu("Show paths to targets only with closed map", 32, 2)]
+    [Menu("仅在地图关闭时显示通往目标的路径", 32, 2)]
     public ToggleNode ShowPathsToTargetsOnlyWithClosedMap { get; set; } = new(true);
-    [Menu("Use rainbow colors for paths", 33, 2)]
+    [Menu("路径使用彩虹色", 33, 2)]
     public ToggleNode UseRainbowColorsForPaths { get; set; } = new(true);
-    [Menu("Default path color", 34, 2)]
+    [Menu("默认路径颜色", 34, 2)]
     public ColorNode DefaultPathColor { get; set; } = new(255, 0, 0);
-    [Menu("Offset paths", "Paths that start in the same direction lie beside each other.", 35, 2)]
+    [Menu("错开路径", "起始方向相同的路径会并排显示。", 35, 2)]
     public ToggleNode OffsetPaths { get; set; } = new(true);
-    [Menu("Path thickness", 36, 2)]
+    [Menu("路径粗细", 36, 2)]
     public RangeNode<float> PathThickness { get; set; } = new(1f, 1f, 20f);
-    [Menu("Draw every Nth segment", 37, 2)]
+    [Menu("每 N 段绘制一段", 37, 2)]
     public RangeNode<int> DrawEveryNthSegment { get; set; } = new(1, 1, 10);
 
-    [Menu("Instance dumps", "The area's terrain as a file in Radar\\instance_dumps.", 4)]
+    [Menu("实例转储", "将区域地形保存为 Radar\\instance_dumps 目录中的文件。", 4)]
     public EmptyNode InstanceDumpRoot { get; set; } = new();
-    [Menu("Auto dump on area change", 51, 4)]
+    [Menu("切换区域时自动转储", 51, 4)]
     public ToggleNode AutoDumpOnAreaChange { get; set; } = new(false);
-    [Menu("Manual dump hotkey", 52, 4)]
+    [Menu("手动转储快捷键", 52, 4)]
     public HotkeyNode ManualDumpHotkey { get; set; } = new("");
-    [Menu("Run manual dump", 53, 4)]
+    [Menu("执行手动转储", 53, 4)]
     public ButtonNode ManualDumpButton { get; set; } = new();
-    [Menu("Compress dumps", 54, 4)]
+    [Menu("压缩转储文件", 54, 4)]
     public ToggleNode CompressDumps { get; set; } = new(true);
-    [Menu("Include grids", "Also height, ground and fly grid.", 55, 4)]
+    [Menu("包含网格", "同时包含高度、地面和飞行网格。", 55, 4)]
     public ToggleNode IncludeGrids { get; set; } = new(true);
 
-    [Menu("Debug", 3)]
+    [Menu("调试", 3)]
     public EmptyNode DebugRoot { get; set; } = new();
-    [Menu("Draw height map", 61, 3)]
+    [Menu("绘制高度图", 61, 3)]
     public ToggleNode DrawHeightMap { get; set; } = new(false);
-    [Menu("Disable height adjust", 62, 3)]
+    [Menu("禁用高度调整", 62, 3)]
     public ToggleNode DisableHeightAdjust { get; set; } = new(false);
-    [Menu("Alternative edge method", 63, 3)]
+    [Menu("备用边缘算法", 63, 3)]
     public ToggleNode AlternativeEdgeMethod { get; set; } = new(false);
-    [Menu("Outline blur sigma", 64, 3)]
+    [Menu("轮廓模糊标准差", 64, 3)]
     public RangeNode<float> OutlineBlurSigma { get; set; } = new(0.438f, 0f, 20f);
-    [Menu("Outline transition threshold", 65, 3)]
+    [Menu("轮廓过渡阈值", 65, 3)]
     public RangeNode<float> OutlineTransitionThreshold { get; set; } = new(0.07f, 0f, 1f);
-    [Menu("Outline feather width", 66, 3)]
+    [Menu("轮廓羽化宽度", 66, 3)]
     public RangeNode<float> OutlineFeatherWidth { get; set; } = new(0.07f, 0f, 1f);
-    [Menu("Skip edge detector", "Fills all ground that can't be walked on.", 67, 3)]
+    [Menu("跳过边缘检测", "填充所有无法行走的地面。", 67, 3)]
     public ToggleNode SkipEdgeDetector { get; set; } = new(false);
-    [Menu("Skip recoloring", "With Skip edge detector: walkable green, blocked red.", 68, 3)]
+    [Menu("跳过重新着色", "配合“跳过边缘检测”：可行走区域为绿色，阻挡区域为红色。", 68, 3)]
     public ToggleNode SkipRecoloring { get; set; } = new(false);
-    [Menu("Disable draw region limiting", "Also draws over open side panels.", 69, 3)]
+    [Menu("禁用绘制区域限制", "也会绘制到已打开的侧边面板上。", 69, 3)]
     public ToggleNode DisableDrawRegionLimiting { get; set; } = new(false);
-    [Menu("Ignore large panels", 70, 3)]
+    [Menu("忽略大型面板", 70, 3)]
     public ToggleNode IgnoreLargePanels { get; set; } = new(false);
-    [Menu("Ignore fullscreen panels", 41, 3)]
+    [Menu("忽略全屏面板", 41, 3)]
     public ToggleNode IgnoreFullscreenPanels { get; set; } = new(false);
-    [Menu("Render in peaceful zones", 42, 3)]
+    [Menu("在非战斗区域中渲染", 42, 3)]
     public ToggleNode RenderInPeacefulZones { get; set; } = new(true);
-    [Menu("Map center offset X", 43, 3)]
+    [Menu("地图中心偏移 X", 43, 3)]
     public RangeNode<int> MapCenterOffsetX { get; set; } = new(0, -1000, 1000);
-    [Menu("Map center offset Y", 44, 3)]
+    [Menu("地图中心偏移 Y", 44, 3)]
     public RangeNode<int> MapCenterOffsetY { get; set; } = new(0, -1000, 1000);
 }
 
@@ -121,8 +125,8 @@ internal sealed class Radar : BaseSettingsPlugin<RadarSettings>
     const string FirstTargets = """
         {
           "*": [
-            { "Name": "waypoint", "ExpectedCount": 1, "DisplayName": "Waypoint" },
-            { "Name": "Metadata/MiscellaneousObjects/AreaTransition*", "ExpectedCount": 10, "DisplayName": "Exit", "TargetType": "Entity" }
+            { "Name": "waypoint", "ExpectedCount": 1, "DisplayName": "传送点" },
+            { "Name": "Metadata/MiscellaneousObjects/AreaTransition*", "ExpectedCount": 10, "DisplayName": "出口", "TargetType": "Entity" }
           ]
         }
         """;
@@ -175,7 +179,8 @@ internal sealed class Radar : BaseSettingsPlugin<RadarSettings>
 
     public Radar()
     {
-        Description = "Outline of the area on the map, targets with their names and the ways to them. The targets are in Radar\\targets.json in the mod's data folder; the file of ExileApi's Radar fits.";
+        Name = "雷达";
+        Description = "在地图上绘制区域轮廓，显示目标的名称及通往目标的路径。目标配置位于模组数据文件夹中的 Radar\\targets.json；可直接使用 ExileApi 的 Radar 目标文件。";
         Order = -9;
         _largeMap = new(() => MapView.IsLargeMapOpen(GameController), 200);
     }
@@ -208,13 +213,13 @@ internal sealed class Radar : BaseSettingsPlugin<RadarSettings>
             }
             _file = RadarMap.ReadTargets(File.ReadAllText(TargetsFile));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { LogError($"can't read targets.json: {e.Message}"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { LogError($"无法读取 targets.json：{e.Message}"); }
         Forget();
     }
 
     public override void DrawSettings()
     {
-        Graphics.LowLevel.Text($"Current area (for targets.json): {GameController.Game.World.CurrentAreaId}");
+        Graphics.LowLevel.Text($"当前区域（用于 targets.json）：{GameController.Game.World.CurrentAreaId}");
         base.DrawSettings();
     }
 
@@ -271,7 +276,7 @@ internal sealed class Radar : BaseSettingsPlugin<RadarSettings>
         UpdateWays(player);
         if (Environment.TickCount64 < _dumpAt || (_tiles is null && _dumpAt != 0)) return;
         _dumpAt = long.MaxValue;
-        GameController.MainRunner.Run(Dump(area), this, "Radar dump");
+        GameController.MainRunner.Run(Dump(area), this, "雷达转储");
     }
 
     IReadOnlyDictionary<string, List<Vector2>>[] Places() => _tiles is null ? [_entityPlaces] : [_tiles.Places, _entityPlaces];
@@ -310,8 +315,8 @@ internal sealed class Radar : BaseSettingsPlugin<RadarSettings>
         bool compress = Settings.CompressDumps;
         Task writing = Task.Run(() => dump.Write(path, compress));
         while (!writing.IsCompleted) yield return null;
-        if (writing.Exception is { } failed) LogError($"dump: {failed.InnerException?.Message}");
-        else LogMessage($"dump written: {path}");
+        if (writing.Exception is { } failed) LogError($"转储失败：{failed.InnerException?.Message}");
+        else LogMessage($"转储已写入：{path}");
     }
 
     bool ReadGround(string area, WorldEntitySnapshot player)
@@ -411,7 +416,7 @@ internal sealed class Radar : BaseSettingsPlugin<RadarSettings>
             try { asked.Tell([.. asked.Route.Way.Select(p => new Vector2(p.X, p.Y))]); }
             catch (Exception e)
             {
-                LogError($"a plugin that asked for a way: {e.GetType().Name}: {e.Message}");
+                LogError($"请求路径的插件出错：{e.GetType().Name}：{e.Message}");
                 _asked.Remove(asked);
             }
         }
@@ -499,7 +504,7 @@ internal sealed class Radar : BaseSettingsPlugin<RadarSettings>
         }
         var (mouseX, mouseY) = GameController.Game.Input.MousePosition;
         RoomOnMap? hovered = RoomOnMap.Under(rooms, new Vector2(mouseX, mouseY));
-        const string Hint = "Room";
+        const string Hint = "房间";
         Vector2 half = Graphics.MeasureText(Hint) / 2f;
         foreach (RoomOnMap room in rooms)
         {
@@ -520,11 +525,11 @@ internal sealed class Radar : BaseSettingsPlugin<RadarSettings>
         ui.Text(under.Path.StartsWith(Terrain, StringComparison.OrdinalIgnoreCase) ? under.Path[Terrain.Length..] : under.Path);
         ui.Separator();
         ui.Text(under.Path);
-        ui.Text($"Min: {under.X}, {under.Y}");
-        ui.Text($"Max: {under.X + under.Width}, {under.Y + under.Height}");
-        ui.Text($"Size: {under.Width} x {under.Height}");
-        if (_rooms.Count(r => r.Path == under.Path) is > 1 and var matches) ui.Text($"Matches: {matches}");
-        ui.TextDisabled("Middle click to copy path");
+        ui.Text($"最小坐标：{under.X}, {under.Y}");
+        ui.Text($"最大坐标：{under.X + under.Width}, {under.Y + under.Height}");
+        ui.Text($"尺寸：{under.Width} × {under.Height}");
+        if (_rooms.Count(r => r.Path == under.Path) is > 1 and var matches) ui.Text($"匹配数：{matches}");
+        ui.TextDisabled("点击鼠标中键复制路径");
         ui.EndTooltip();
     }
 

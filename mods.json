@@ -1,6 +1,6 @@
 {
   "version": 1,
   "mods": [
-    {"id": "filthy-cheater-mod", "name": "Filthy Cheater Mod", "description": "Plugin framework with cheats for LocalExile, with LECE (menu F12, add your own plugins): 19 plugins in the style of ExileApi (health bars, minimap icons, item and preload alerts, Pickit, Stashie, tooltips, labyrinth, passive tree and more), MapHack (F9) and Auto Keys (F10). Credits: ExileApi by Qvin0000 and its contributors, Radar by instantsc.", "author": "Woofeddd & LootSloot", "version": "0.3.0", "compatibleClientVersions": ["0.9.1-beta"], "kind": "feature", "type": "project", "path": "mods/filthy-cheater-mod", "depends": ["Game"], "settings": false}
+    {"id": "filthy-cheater-mod", "name": "污秽作弊模组", "description": "LocalExile 的作弊插件框架，配合 LECE 使用（F12 打开菜单，可添加自己的插件）：19 个仿照 ExileApi 风格的插件（生命条、小地图图标、物品提示与预加载提示、自动拾取、自动存仓、高级提示、迷宫、天赋树等），以及地图透视（F9）和自动按键（F10）。致谢：ExileApi（作者 Qvin0000 及其贡献者）、Radar（作者 instantsc）。", "author": "Woofeddd & LootSloot", "version": "0.3.0", "compatibleClientVersions": ["0.9.1-beta"], "kind": "feature", "type": "project", "path": "mods/filthy-cheater-mod", "depends": ["Game"], "settings": false}
   ]
 }

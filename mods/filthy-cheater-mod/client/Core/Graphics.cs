@@ -35,7 +35,7 @@ public sealed class Graphics
         }
     }
 
-    IOverlayDraw Ui => _ui ?? throw new InvalidOperationException("Graphics can only be used in Render.");
+    IOverlayDraw Ui => _ui ?? throw new InvalidOperationException("Graphics 只能在 Render 中使用。");
 
     IOverlayDraw Screen
     {
@@ -48,10 +48,10 @@ public sealed class Graphics
         }
     }
 
-    internal void Begin(IOverlayDraw ui)
+    internal void Begin(IOverlayDraw ui, bool panel = false)
     {
         (_ui, _onScreen) = (ui, false);
-        _style.Fonts.Push(ui);
+        _style.Fonts.Push(ui, panel);
     }
 
     internal void End()
@@ -129,7 +129,7 @@ public sealed class Graphics
             // A miss is kept too, until the plugin is loaded again: no look at the disk in every frame.
             string file = Path.Combine(_style.Textures, name);
             try { if (File.Exists(file)) image = Image(file); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException) { DebugWindow.LogError($"{file}: {e.Message}"); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException) { DebugWindow.LogError($"{file}：{e.Message}"); }
             _textures[name] = image;
         }
         if (!image.IsValid) return false;

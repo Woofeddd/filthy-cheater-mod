@@ -111,7 +111,7 @@ public sealed class PluginManager
                 Unload(folder);
                 _external[folder] = new External(written, context, plugins);
                 foreach (PluginWrapper plugin in plugins) Add(plugin);
-                DebugWindow.LogMsg(plugins.Count == 0 ? $"{folder}: no plugin in the DLL" : $"{folder} loaded");
+                DebugWindow.LogMsg(plugins.Count == 0 ? $"{folder}：DLL 中没有插件" : $"{folder} 已加载");
             }
             catch (IOException) when (DateTime.UtcNow - written < TimeSpan.FromSeconds(10))
             {
@@ -123,7 +123,7 @@ public sealed class PluginManager
                 context?.Unload();
                 _external[folder] = loaded is null ? new External(written, null, []) : loaded with { Written = written };
                 Exception cause = e is ReflectionTypeLoadException { LoaderExceptions: [{ } first, ..] } ? first : e.InnerException ?? e;
-                DebugWindow.LogError($"{folder} not loaded: {cause.Message}", 12f);
+                DebugWindow.LogError($"{folder} 未加载：{cause.Message}", 12f);
             }
         }
         foreach (string gone in _external.Keys.Where(f => !present.Contains(f)).ToArray()) Unload(gone);
@@ -151,9 +151,9 @@ public sealed class PluginManager
             }
             catch (Win32Exception)
             {
-                DebugWindow.LogError("Plugins in Source need the .NET 10 SDK (dotnet.microsoft.com); finished DLLs in Compiled do not.", 12f);
+                DebugWindow.LogError("Source 中的插件需要 .NET 10 SDK（dotnet.microsoft.com）；Compiled 中已编译好的 DLL 则不需要。", 12f);
             }
-            catch (Exception e) { DebugWindow.LogError($"Compile plugins: {e.Message}", 12f); }
+            catch (Exception e) { DebugWindow.LogError($"编译插件：{e.Message}", 12f); }
             finally { Volatile.Write(ref _compiling, 0); }
         });
     }
@@ -171,7 +171,7 @@ public sealed class PluginManager
     static void Compile(string project)
     {
         string name = Path.GetFileNameWithoutExtension(project);
-        DebugWindow.LogMsg($"Compiling {name} ...");
+        DebugWindow.LogMsg($"正在编译 {name}……");
         var start = new ProcessStartInfo("dotnet")
         {
             WorkingDirectory = Path.GetDirectoryName(project)!,
@@ -187,7 +187,7 @@ public sealed class PluginManager
         build.WaitForExit();
         if (build.ExitCode == 0) return; // CheckExternal finds the new DLL
         string[] errors = [.. output.Split('\n', StringSplitOptions.TrimEntries).Where(l => l.Contains("error", StringComparison.Ordinal)).Distinct()];
-        DebugWindow.LogError($"{name} does not compile:\n{string.Join('\n', errors.DefaultIfEmpty(output.Trim()).Take(5))}", 20f);
+        DebugWindow.LogError($"{name} 编译失败：\n{string.Join('\n', errors.DefaultIfEmpty(output.Trim()).Take(5))}", 20f);
     }
 
     /// <summary>What every plugin project needs (target, references, output folder), so that its own csproj stays one line.</summary>

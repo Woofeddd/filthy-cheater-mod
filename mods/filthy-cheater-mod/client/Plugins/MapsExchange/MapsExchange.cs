@@ -8,61 +8,61 @@ internal sealed class MapsExchangeSettings : ISettings
     const int Atlas = 100, UnCompleted = 101, Completed = 102, Bonus = 103;
 
     public ToggleNode Enable { get; set; } = new(true);
-    [Menu("Borders Width")]
+    [Menu("边框宽度")]
     public RangeNode<int> BordersWidth { get; set; } = new(3, 1, 10);
-    [Menu("Spacing")]
+    [Menu("间距")]
     public RangeNode<float> Spacing { get; set; } = new(1f, 0f, 10f);
-    [Menu("Show Penalty On Hover", "The share of experience you get, at the bottom of every map.")]
+    [Menu("悬停时显示经验惩罚", "每张地图底部显示你可获得的经验比例。")]
     public ToggleNode ShowPenalty { get; set; } = new(true);
 
-    [Menu("Show OnAtlas", "Circles, names and amounts on the Atlas; a list where its maps can't be found on the screen.", Atlas)]
+    [Menu("在异界图鉴上显示", "在异界图鉴上显示圆圈、名称和数量；地图无法在屏幕上定位时显示列表。", Atlas)]
     public ToggleNode ShowOnAtlas { get; set; } = new(true);
-    [Menu("Note: Press CTRL when the Atlas is open to see map level and exp penalty", -1, Atlas)]
+    [Menu("提示：打开异界图鉴时按住 CTRL 可查看地图等级和经验惩罚", -1, Atlas)]
     public EmptyNode AtlasNote { get; set; } = new();
-    [Menu("Text Size", -1, Atlas)]
+    [Menu("文字大小", -1, Atlas)]
     public RangeNode<int> TextSize { get; set; } = new(30, 10, 100);
-    [Menu("Show Amount", "How many of a map were in the maps tab when you opened it last.", -1, Atlas)]
+    [Menu("显示数量", "上次打开时，地图仓库页中每种地图的数量。", -1, Atlas)]
     public ToggleNode ShowAmount { get; set; } = new(true);
-    [Menu("Maps Tab (to check amount)", -1, Atlas)]
+    [Menu("地图仓库页（用于统计数量）", -1, Atlas)]
     public RangeNode<int> MapTabNode { get; set; } = new(0, 0, 100);
-    [Menu("White Map Color", -1, Atlas)]
+    [Menu("白色地图颜色", -1, Atlas)]
     public ColorNode WhiteMapColor { get; set; } = new(255, 255, 255);
-    [Menu("Yellow Map Color", -1, Atlas)]
+    [Menu("黄色地图颜色", -1, Atlas)]
     public ColorNode YellowMapColor { get; set; } = new(255, 255, 0);
-    [Menu("Red Map Color", -1, Atlas)]
+    [Menu("红色地图颜色", -1, Atlas)]
     public ColorNode RedMapColor { get; set; } = new(255, 77, 77);
 
-    [Menu("Show UnCompleted", UnCompleted, Atlas)]
+    [Menu("显示未完成", UnCompleted, Atlas)]
     public ToggleNode ShowUnCompleted { get; set; } = new(true);
-    [Menu("Text Transparency", -1, UnCompleted)]
+    [Menu("文字透明度", -1, UnCompleted)]
     public RangeNode<int> UnCompletedTextTransparency { get; set; } = new(255, 0, 255);
-    [Menu("Text Bg", -1, UnCompleted)]
+    [Menu("文字背景", -1, UnCompleted)]
     public ColorNode UnCompletedTextBg { get; set; } = new(0, 0, 0);
-    [Menu("Filled Circle", -1, UnCompleted)]
+    [Menu("实心圆", -1, UnCompleted)]
     public ToggleNode UnCompletedFilledCircle { get; set; } = new(true);
-    [Menu("Fill Color", -1, UnCompleted)]
+    [Menu("填充颜色", -1, UnCompleted)]
     public ColorNode UnCompletedFillColor { get; set; } = new(0, 0, 0, 191);
 
-    [Menu("Show Completed", Completed, Atlas)]
+    [Menu("显示已完成", Completed, Atlas)]
     public ToggleNode ShowCompleted { get; set; } = new(true);
-    [Menu("Text Transparency", -1, Completed)]
+    [Menu("文字透明度", -1, Completed)]
     public RangeNode<int> CompletedTextTransparency { get; set; } = new(255, 0, 255);
-    [Menu("Text Bg", -1, Completed)]
+    [Menu("文字背景", -1, Completed)]
     public ColorNode CompletedTextBg { get; set; } = new(0, 0, 0, 191);
-    [Menu("Filled Circle", -1, Completed)]
+    [Menu("实心圆", -1, Completed)]
     public ToggleNode CompletedFilledCircle { get; set; } = new(true);
-    [Menu("Fill Color", -1, Completed)]
+    [Menu("填充颜色", -1, Completed)]
     public ColorNode CompletedFillColor { get; set; } = new(255, 0, 0, 60);
 
-    [Menu("Show Bonus Completed", Bonus, Atlas)]
+    [Menu("显示已完成加成", Bonus, Atlas)]
     public ToggleNode ShowBonusCompleted { get; set; } = new(true);
-    [Menu("Text Transparency", -1, Bonus)]
+    [Menu("文字透明度", -1, Bonus)]
     public RangeNode<int> BonusCompletedTextTransparency { get; set; } = new(100, 0, 255);
-    [Menu("Text Bg", -1, Bonus)]
+    [Menu("文字背景", -1, Bonus)]
     public ColorNode BonusCompletedTextBg { get; set; } = new(0, 0, 0, 128);
-    [Menu("Filled Circle", -1, Bonus)]
+    [Menu("实心圆", -1, Bonus)]
     public ToggleNode BonusCompletedFilledCircle { get; set; } = new(true);
-    [Menu("Fill Color", -1, Bonus)]
+    [Menu("填充颜色", -1, Bonus)]
     public ColorNode BonusCompletedFillColor { get; set; } = new(26, 230, 26, 60);
 
     [IgnoreMenu]
@@ -72,6 +72,8 @@ internal sealed class MapsExchangeSettings : ISettings
 /// <summary>Marks maps in the inventory and stash: three of a kind to exchange, not yet completed, experience penalty. Draws on the Atlas.</summary>
 internal sealed class MapsExchange : BaseSettingsPlugin<MapsExchangeSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     const uint MainInventory = 1;
     static readonly uint Red = OverlayColors.Rgba(255, 0, 0), Yellow = OverlayColors.Rgba(255, 255, 0), Black = OverlayColors.Rgba(0, 0, 0), White = OverlayColors.Rgba(255, 255, 255);
 
@@ -83,23 +85,22 @@ internal sealed class MapsExchange : BaseSettingsPlugin<MapsExchangeSettings>
     GameInput _input = null!;
     AtlasSnapshot? _atlas;
     HashSet<string> _completed = [], _bonus = [];
-    NodesOnScreen _shown = null!;
-    readonly Dictionary<(nint, int), int> _tried = [];
-    long _nextLook;
+    AtlasScreenDetector _atlasScreen = null!;
 
     public MapsExchange()
     {
-        Description = "Frames three equal maps in the stash in one color. Corner of a map: red not completed, yellow without its bonus. Shows the maps' names, amounts and completion on the Atlas.";
+        Name = "地图交换";
+        Description = "将仓库中三张相同的地图用同一种颜色框出。地图角标：红色表示未完成，黄色表示尚未取得加成。在异界图鉴上显示地图的名称、数量和完成状态。";
         _items = new(ReadItems, 150);
     }
 
-    public override void OnLoad() => (_input, _shown) = (new GameInput(GameController), new NodesOnScreen(GameController));
-
-    public override void AreaChange(AreaInfo area)
+    public override void OnLoad()
     {
-        _shown.Forget();
-        _tried.Clear();
+        _input = new GameInput(GameController);
+        _atlasScreen = new AtlasScreenDetector(GameController);
     }
+
+    public override void AreaChange(AreaInfo area) => _atlasScreen.Forget();
 
     public override void Tick()
     {
@@ -126,35 +127,9 @@ internal sealed class MapsExchange : BaseSettingsPlugin<MapsExchangeSettings>
         else if (screens.IsPanelOpen(GamePanel.MapDevice) || screens.IsPanelOpen(GamePanel.AtlasPassiveTree)) DrawList(_atlas);
     }
 
-    /// <summary>LECE has no name for the Atlas: it is a panel as big as the screen whose parts lie as the maps of the game's table.</summary>
-    PassiveTree.Fit? FindAtlas(AtlasSnapshot atlas)
-    {
-        const long LookMs = 500;
-        const int FewestParts = 50, MostTries = 3, NodesOwnParts = 100;
-        if (_shown.Current() is { } fit) return fit;
-        if (_shown.IsSearching || Environment.TickCount64 < _nextLook) return null;
-        _nextLook = Environment.TickCount64 + LookMs;
-        if (_shown.IsFound)
-        {
-            // It was closed.
-            _shown.Forget();
-            _tried.Clear();
-        }
-        if ((GameController.Game.Screens.GetPanelControl(GamePanel.Minimap)?.Parent ?? GameController.Game.Ui.GetRootControl()) is not { } hud) return null;
-        List<Vector2> nodes = [.. atlas.Nodes.Where(n => n.Tier > 0 || n.Unique).Select(n => new Vector2(n.X, n.Y))];
-        Vector2 screen = Graphics.ScreenSize;
-        foreach (IUiControl panel in hud.GetChildren())
-        {
-            if (!panel.Visible || !GameController.TryGetScreenRect(panel.Rect, out Vector2 min, out Vector2 max) || max.X - min.X < screen.X * 0.8f || max.Y - min.Y < screen.Y * 0.8f) continue;
-            IReadOnlyList<IUiControl> parts = NodesOnScreen.MostChildren(panel, NodesOwnParts);
-            var key = (panel.NativeHandle, parts.Count);
-            if (parts.Count < FewestParts || _tried.GetValueOrDefault(key) >= MostTries) continue;
-            _tried[key] = _tried.GetValueOrDefault(key) + 1;
-            _shown.Find(panel, parts, nodes, (n, c) => PassiveTree.AlignAtlas(n, c, out var pairs) is null ? null : pairs);
-            break;
-        }
-        return null;
-    }
+    /// <summary>LECE has no name for the Atlas: shared detector verifies the map-node controls by alignment.</summary>
+    PassiveTree.Fit? FindAtlas(AtlasSnapshot atlas) =>
+        _atlasScreen.Find(atlas, GameController.Game.Screens, Graphics.ScreenSize);
 
     /// <summary>In the original's measures: a circle of 30 around each map, the name above it, at the zoom of the Atlas.</summary>
     void DrawAtlas(AtlasSnapshot atlas, PassiveTree.Fit fit)
@@ -230,7 +205,7 @@ internal sealed class MapsExchange : BaseSettingsPlugin<MapsExchangeSettings>
             string name = item.Rarity == ItemRarity.Unique && details?.ItemName is { Length: > 0 } unique ? unique : item.BaseName;
             if (name.EndsWith(" Map", StringComparison.Ordinal)) name = name[..^4];
             int keyTier = ItemFacts.TierOf(item.MetadataPath);
-            maps.Add(new MapItem(name, details?.MapTier is > 0 and var tier ? tier : keyTier, keyTier == 0, min, max, 0, details is null ? "" : details.Influences.HasFlag(ItemInfluenceFlags.Shaper) ? "S" : details.Influences.HasFlag(ItemInfluenceFlags.Elder) ? "E" : ""));
+            maps.Add(new MapItem(name, details?.MapTier is > 0 and var tier ? tier : keyTier, keyTier == 0, min, max, 0, details is null ? "" : details.Influences.HasFlag(ItemInfluenceFlags.Shaper) ? "塑" : details.Influences.HasFlag(ItemInfluenceFlags.Elder) ? "裂" : ""));
         }
         return maps;
     }
@@ -313,18 +288,18 @@ internal sealed class MapsExchange : BaseSettingsPlugin<MapsExchangeSettings>
         IOverlayDraw ui = Graphics.LowLevel;
         bool ctrl = GameController.Game.Input.IsKeyDown((ushort)GameInput.Ctrl);
         bool open = true;
-        if (Graphics.BeginWindow("Maps###MapsExchangeAtlas", ref open, 340f, 600f))
+        if (Graphics.BeginWindow("地图###MapsExchangeAtlas", ref open, 340f, 600f))
         {
             ui.SetWindowFontScale(Graphics.Scale(16));
-            ui.Text($"Completed {_completed.Count}   Bonus {_bonus.Count}   of {atlas.Nodes.Count}");
+            ui.Text($"已完成 {_completed.Count}   加成 {_bonus.Count}   共 {atlas.Nodes.Count}");
             ui.BeginTable("maps", ctrl ? 5 : 3);
-            ui.TableSetupColumn("Map");
-            ui.TableSetupColumn("Tier");
-            ui.TableSetupColumn("In stash");
+            ui.TableSetupColumn("地图");
+            ui.TableSetupColumn("阶级");
+            ui.TableSetupColumn("仓库中数量");
             if (ctrl)
             {
-                ui.TableSetupColumn("Level");
-                ui.TableSetupColumn("Exp");
+                ui.TableSetupColumn("等级");
+                ui.TableSetupColumn("经验");
             }
             ui.TableHeadersRow();
             foreach (AtlasNodeLine map in atlas.Nodes.OrderBy(n => n.Tier).ThenBy(n => n.Name, StringComparer.Ordinal))
@@ -337,7 +312,7 @@ internal sealed class MapsExchange : BaseSettingsPlugin<MapsExchangeSettings>
                 if (look.Fill is { } fill) ui.TableSetBgColor(OverlayTableBgTarget.CellBg, fill);
                 ui.TextColored(color, map.Name);
                 ui.TableNextColumn();
-                ui.TextColored(color, map.Unique ? "unique" : map.Tier.ToString());
+                ui.TextColored(color, map.Unique ? "传奇" : map.Tier.ToString());
                 ui.TableNextColumn();
                 if (Settings.ShowAmount && Settings.MapStashAmount[map.Name] is { } amount) ui.TextColored(White, amount);
                 if (!ctrl) continue;

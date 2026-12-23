@@ -5,60 +5,90 @@ namespace FilthyCheater.Client;
 
 internal sealed class AdvancedTooltipSettings : ISettings
 {
+    [Menu("物品等级")]
     public ItemLevelSettings ItemLevel { get; set; } = new();
+    [Menu("词缀")]
     public ItemModsSettings ItemMods { get; set; } = new();
+    [Menu("武器 DPS")]
     public WeaponDpsSettings WeaponDps { get; set; } = new();
     public ToggleNode Enable { get; set; } = new(false);
 }
 
 internal sealed class ItemLevelSettings : ISettings
 {
+    [Menu("启用")]
     public ToggleNode Enable { get; set; } = new(true);
+    [Menu("文字大小")]
     public RangeNode<int> TextSize { get; set; } = new(16, 10, 50);
+    [Menu("文字颜色")]
     public ColorNode TextColor { get; set; } = new(255, 255, 0);
+    [Menu("背景颜色")]
     public ColorNode BackgroundColor { get; set; } = new(0, 0, 0, 230);
 }
 
 internal sealed class ItemModsSettings : ISettings
 {
+    [Menu("启用")]
     public ToggleNode Enable { get; set; } = new(true);
-    [Menu("Toggle key", "Turns the list of mods on and off. F9 in ExileApi, which is the MapHack's here.")]
+    [Menu("开关按键", "开启或关闭词缀列表。ExileApi 中为 F9，在此处即地图透视的快捷键。")]
     public HotkeyNode ToggleKey { get; set; } = new("");
+    [Menu("词缀文字大小")]
     public RangeNode<int> ModTextSize { get; set; } = new(13, 10, 50);
+    [Menu("背景颜色")]
     public ColorNode BackgroundColor { get; set; } = new(0, 0, 0, 220);
+    [Menu("前缀颜色")]
     public ColorNode PrefixColor { get; set; } = new(136, 136, 255);
+    [Menu("后缀颜色")]
     public ColorNode SuffixColor { get; set; } = new(0, 206, 209);
+    [Menu("T1 颜色")]
     public ColorNode T1Color { get; set; } = new(255, 0, 255);
+    [Menu("T2 颜色")]
     public ColorNode T2Color { get; set; } = new(255, 255, 0);
+    [Menu("T3 颜色")]
     public ColorNode T3Color { get; set; } = new(0, 255, 0);
 }
 
 internal sealed class WeaponDpsSettings : ISettings
 {
+    [Menu("启用")]
     public ToggleNode Enable { get; set; } = new(true);
+    [Menu("文字颜色")]
     public ColorNode TextColor { get; set; } = new(254, 192, 118);
+    [Menu("DPS 文字大小")]
     public RangeNode<int> DpsTextSize { get; set; } = new(16, 10, 50);
+    [Menu("DPS 名称文字大小")]
     public RangeNode<int> DpsNameTextSize { get; set; } = new(13, 10, 50);
+    [Menu("背景颜色")]
     public ColorNode BackgroundColor { get; set; } = new(0, 0, 0, 220);
+    [Menu("火焰伤害颜色")]
     public ColorNode DmgFireColor { get; set; } = new(150, 0, 0);
+    [Menu("冰霜伤害颜色")]
     public ColorNode DmgColdColor { get; set; } = new(54, 100, 146);
+    [Menu("闪电伤害颜色")]
     public ColorNode DmgLightningColor { get; set; } = new(255, 215, 0);
+    [Menu("混沌伤害颜色")]
     public ColorNode DmgChaosColor { get; set; } = new(208, 31, 144);
-    [Menu("Physical damage color")]
+    [Menu("物理伤害颜色")]
     public ColorNode PhysicalDamageColor { get; set; } = new(255, 255, 255);
-    [Menu("Elemental damage color", "Several elements at once.")]
+    [Menu("元素伤害颜色", "同时存在多种元素时使用。")]
     public ColorNode ElementalDamageColor { get; set; } = new(0, 255, 255);
 }
 
 /// <summary>Around the tooltip of the item under the mouse: item level, tier and range of every mod, a weapon's DPS.</summary>
 internal sealed class AdvancedTooltip : BaseSettingsPlugin<AdvancedTooltipSettings>
 {
+    public override bool WantsEntitySnapshots => false;
+
     static readonly uint Gainsboro = Rgb(220, 220, 220);
     readonly List<(ItemModInfo Mod, ModRecord? Record, int Tier, int Total)> _mods = [];
     ItemDetails? _item;
     (nint, uint, int) _key;
 
-    public AdvancedTooltip() => Description = "Item level, the tier and range of every mod, and a weapon's DPS at the tooltip of the item under the mouse.";
+    public AdvancedTooltip()
+    {
+        Name = "高级提示";
+        Description = "在鼠标所指物品的提示框中显示物品等级、每条词缀的阶级与数值范围，以及武器的 DPS。";
+    }
 
     static uint Rgb(byte r, byte g, byte b) => OverlayColors.Rgba(r, g, b);
 
@@ -132,15 +162,15 @@ internal sealed class AdvancedTooltip : BaseSettingsPlugin<AdvancedTooltipSettin
         {
             var (kind, color) = mod.GenerationType switch
             {
-                1 => ("[P]", settings.PrefixColor.Value),
-                2 => ("[S]", settings.SuffixColor.Value),
-                3 => ("[U]", Rgb(255, 140, 0)),
-                5 => ("[C]", Rgb(220, 20, 60)),
-                10 => ("[E]", Rgb(255, 0, 255)),
+                1 => ("[前缀]", settings.PrefixColor.Value),
+                2 => ("[后缀]", settings.SuffixColor.Value),
+                3 => ("[传奇]", Rgb(255, 140, 0)),
+                5 => ("[腐化]", Rgb(220, 20, 60)),
+                10 => ("[附魔]", Rgb(255, 0, 255)),
                 _ => ("[?]", Rgb(211, 211, 211)),
             };
             float left = at.X + Graphics.DrawText(kind, at, color, scale).X;
-            string text = tier > 0 ? $" T{tier}({total}) " : " ";
+            string text = tier > 0 ? $" 阶{tier}({total}) " : " ";
             left += Graphics.DrawText(text, at with { X = left }, color, scale).X;
             Graphics.DrawText(mod.Name.Length > 0 ? mod.Name : mod.Id, at with { X = left }, TierColor(tier, color), scale);
             at.Y += line;
@@ -179,6 +209,6 @@ internal sealed class AdvancedTooltip : BaseSettingsPlugin<AdvancedTooltipSettin
             Graphics.DrawText(value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture), at, valueColor, scale, FontAlign.Right);
             at.Y += line;
         }
-        Graphics.DrawText("dps", at, settings.TextColor, small, FontAlign.Right);
+        Graphics.DrawText("每秒伤害", at, settings.TextColor, small, FontAlign.Right);
     }
 }

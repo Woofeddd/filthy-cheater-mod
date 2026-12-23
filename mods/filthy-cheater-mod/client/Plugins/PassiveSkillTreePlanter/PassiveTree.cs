@@ -15,7 +15,7 @@ internal static partial class PassiveTree
     public static Dictionary<uint, Node> Read(byte[] file)
     {
         using var reader = new BinaryReader(new MemoryStream(file));
-        if (reader.ReadByte() is var version and not 3) throw new InvalidDataException($"passive tree of version {version}");
+        if (reader.ReadByte() is var version and not 3) throw new InvalidDataException($"不支持的被动天赋树版本 {version}");
         reader.ReadByte();
         byte[] perOrbit = reader.ReadBytes(reader.ReadByte());
         for (uint roots = reader.ReadUInt32(); roots > 0; roots--) reader.ReadUInt32();
