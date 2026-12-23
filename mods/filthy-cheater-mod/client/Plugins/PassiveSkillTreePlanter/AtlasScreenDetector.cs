@@ -11,7 +11,7 @@ namespace FilthyCheater.Client;
 internal sealed class AtlasScreenDetector(GameController game)
 {
     const long LookMs = 500;
-    const int FewestParts = 80, MostTries = 3, NodesOwnParts = 100, VisitBudget = 300;
+    const int FewestParts = 80, MostTries = 3, VisitBudget = 300;
     readonly NodesOnScreen _shown = new(game);
     readonly Dictionary<(nint Handle, int Parts), int> _tried = [];
     long _nextLookMs;
@@ -48,7 +48,9 @@ internal sealed class AtlasScreenDetector(GameController game)
             {
                 if (!panel.Visible || !game.TryGetScreenRect(panel.Rect, out Vector2 min, out Vector2 max)) continue;
                 if (max.X - min.X < screen.X * 0.8f || max.Y - min.Y < screen.Y * 0.8f) continue;
-                IReadOnlyList<IUiControl>? parts = NodesOnScreen.MostChildrenWithin(panel, NodesOwnParts, VisitBudget);
+                // Stop descending once a list already reaches FewestParts: with the old 100 threshold an 80-99-child
+                // Atlas node list was walked into, exhausting VisitBudget before Find() was ever called (regression).
+                IReadOnlyList<IUiControl>? parts = NodesOnScreen.MostChildrenWithin(panel, FewestParts, VisitBudget);
                 if (parts is null || parts.Count < FewestParts) continue;
                 var key = (panel.NativeHandle, parts.Count);
                 if (_tried.GetValueOrDefault(key) >= MostTries) continue;

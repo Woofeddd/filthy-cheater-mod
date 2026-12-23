@@ -61,8 +61,10 @@ internal sealed class MapHackSettings : ISettings
     [Menu("大地图缩放", 12, 1)]
     public RangeNode<float> LargeMapZoom { get; set; } = new(1f, 0.4f, 2.5f);
 
-    [Menu("路径线和目标图标", "从你到目标的虚线路径。", 2)]
+    [Menu("路径线", "从你到目标的虚线路径。", 2)]
     public ToggleNode TraceLines { get; set; } = new(true);
+    [Menu("目标图标", "在目标位置绘制紫色菱形和名称标签；与地图图标层重叠时只保留一份。", parentIndex: 2)]
+    public ToggleNode TargetIcons { get; set; } = new(false);
     [Menu("路径目标数量上限", "近者优先，按优先级排序。数量越少越快。", parentIndex: 2)]
     public RangeNode<int> MaxTraceTargets { get; set; } = new(6, 1, 12);
     [Menu("路径目标", 21, 2)]
@@ -152,6 +154,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         public bool MapHack;
         public bool Reveal = true;
         public bool TraceLines = true;
+        public bool TargetIcons;
         public byte TraceTargetMask = AllTargetsMask;
         public bool MobDisplay = true;
         public bool MobPacks = true;
@@ -223,6 +226,9 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private const long DoorChangeDebounceMs = 400;
         // One Terrain.GetMinimapIcons() result serves both RefreshTargets and RefreshIcons for this long.
         private const long MinimapIconSharedCacheMs = 2000;
+        // Independent of the adaptive MapIcons refresh: a hidden-after-revealed completion must be seen promptly even
+        // when the expensive icon query is backed off to 15 s (or target queries to 30 s).
+        private const long IconLifecycleHeartbeatMs = 1000;
         // Explicit MaxResults lets the SDK allocate its native snapshot buffer at the right size on the first
         // pass. With the default 256 it calls the native list again whenever the result is larger.
         private const int MobQueryMaxResults = 2048;
@@ -402,6 +408,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private readonly IconRevealMemory _revealedIconMemory = new();
         private HashSet<uint> _revealedIconIds = [];
         private long _lastIconRefreshMs;
+        private long _lastIconLifecycleMs;
         private readonly Dictionary<uint, string?> _strongboxCache = [];
 
         // Phase 2 server monster snapshot state.
@@ -533,6 +540,17 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                     _nativeUiOverlayHeight = quickHeight;
                     return true;
                 }
+                if (IsKnownNativePopupOpen(out float popupWidth, out float popupHeight))
+                {
+                    // A client-created dialog without a GamePanel flag and possibly outside the big-window size
+                    // range (for example 升华试炼). It can be nested below HUD's direct children.
+                    _nativeUiBlockingPanel = GamePanel.None;
+                    _nativeUiLargeOverlay = true;
+                    _nativeUiAtlas = false;
+                    _nativeUiOverlayWidth = popupWidth;
+                    _nativeUiOverlayHeight = popupHeight;
+                    return true;
+                }
             }
             if (now - _lastAtlasProbeMs >= AtlasProbeIntervalMs)
             {
@@ -578,6 +596,78 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             catch
             {
                 // Ignore transient UI teardown while panels are opened or closed.
+            }
+            return false;
+        }
+
+        private static readonly string[] NativePopupTitleMarkers = ["升华试炼"];
+
+        /// <summary>
+        /// Bounded tree probe for known client-created dialogs whose title text is stable (the Labyrinth trial window
+        /// is not a GamePanel and its geometry may not pass the generic big-window filter). The scan stops as soon as a
+        /// title is found; it is cheap enough for the 200 ms quick-probe cadence.
+        /// </summary>
+        private bool IsKnownNativePopupOpen(out float width, out float height)
+        {
+            width = 0f;
+            height = 0f;
+            try
+            {
+                IUiControl? root = _context.Game.Ui.GetRootControl();
+                if (root is null) return false;
+                var stack = new Stack<(IUiControl Control, int Depth)>();
+                stack.Push((root, 0));
+                int visited = 0;
+                while (stack.Count > 0 && visited < 500)
+                {
+                    (IUiControl control, int depth) = stack.Pop();
+                    try
+                    {
+                        if (!control.Visible) continue;
+                        visited++;
+                        string text = control.Text;
+                        if (!string.IsNullOrEmpty(text))
+                        {
+                            bool matched = false;
+                            for (int i = 0; i < NativePopupTitleMarkers.Length; i++)
+                                if (text.Contains(NativePopupTitleMarkers[i], StringComparison.Ordinal)) { matched = true; break; }
+                            if (matched)
+                            {
+                                // Report the size of the visible dialog ancestor, not the title label itself.
+                                IUiControl? parent = control;
+                                for (int up = 0; up < 6 && parent is not null; up++)
+                                {
+                                    try
+                                    {
+                                        UiRect rect = parent.Rect;
+                                        if (rect.Width >= 400f && rect.Height >= 400f)
+                                        {
+                                            width = rect.Width;
+                                            height = rect.Height;
+                                            return true;
+                                        }
+                                        parent = parent.Parent;
+                                    }
+                                    catch { break; }
+                                }
+                                return true;
+                            }
+                        }
+                        if (depth < 12)
+                        {
+                            IReadOnlyList<IUiControl> children = control.GetChildren();
+                            for (int i = children.Count - 1; i >= 0; i--) stack.Push((children[i], depth + 1));
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore transient UI controls while a window is built or torn down.
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore a transient UI teardown.
             }
             return false;
         }
@@ -722,6 +812,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             _lastTargetRefreshMs = 0;
             _lastLootRefreshMs = 0;
             _lastIconRefreshMs = 0;
+                _lastIconLifecycleMs = 0;
             // Keep the adaptive intervals/holds from before the panel. Resetting them to the base cadence here
             // made every inventory/stash close replay the slow-query storm (34 escalations in 3.5 min observed).
             _moveAnchorMs = 0;
@@ -819,6 +910,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             _strongboxCache.Clear();
             _atlasDetector.Forget();
             _lastIconRefreshMs = 0;
+                _lastIconLifecycleMs = 0;
             _lastLootRefreshMs = 0;
             _lastPathPlayerGx = float.NaN;
             _lastPathPlayerGy = float.NaN;
@@ -854,7 +946,8 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 {
                     MapHack = st.Enable,
                     Reveal = st.Reveal,
-                    TraceLines = st.TraceLines,
+                TraceLines = st.TraceLines,
+                TargetIcons = st.TargetIcons,
                     TraceTargetMask = (byte)(st.TraceTargets.Value & 0xFF),
                     MobDisplay = st.MobDisplay,
                     MobPacks = st.MobPacks,
@@ -879,7 +972,8 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 _forceLargeMap = next.ForceLargeMap;
                 _largeMapZoom = next.LargeMapZoom;
 
-                if (prev.TraceTargetMask != next.TraceTargetMask || (!prev.TraceLines && next.TraceLines))
+                if (prev.TraceTargetMask != next.TraceTargetMask
+                    || (!(prev.TraceLines || prev.TargetIcons) && (next.TraceLines || next.TargetIcons)))
                 {
                     _lastTargetRefreshMs = 0;
                     _targetRefreshIntervalMs = TargetRefreshIntervalMs;
@@ -896,6 +990,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 if (prev.IconMask != next.IconMask || prev.HiddenIcons != next.HiddenIcons || prev.MapIcons != next.MapIcons)
                 {
                     _lastIconRefreshMs = 0;
+                _lastIconLifecycleMs = 0;
                     _iconRefreshIntervalMs = IconRefreshIntervalMs;
                     _iconBackoffUntilMs = 0;
                 }
@@ -926,6 +1021,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                         _lastMobRefreshMs = 0;
                         _lastTargetRefreshMs = 0;
                         _lastIconRefreshMs = 0;
+                _lastIconLifecycleMs = 0;
                         _pathDirty = true;
                     }
                     SyncServerSubscription(force: false);
@@ -947,7 +1043,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             bool want = !_disposed
                 && s.MapHack
                 && (!s.HideOnNativeUi || !_nativeUiHidden)
-                && (s.MobDisplay || s.MobPacks || (s.TraceLines && s.IsTargetEnabled(MapTargetKind.Boss)));
+                && (s.MobDisplay || s.MobPacks || ((s.TraceLines || s.TargetIcons) && s.IsTargetEnabled(MapTargetKind.Boss)));
 
             if (!force && want == _serverSubscribed) return;
 
@@ -1057,14 +1153,31 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             // extract contours; native height lookups are filled in small time-budgeted slices below.
             PumpTerrainWork(currentArea, playerWz);
 
-            bool needMobs = s.MobDisplay || s.MobPacks || (s.TraceLines && s.IsTargetEnabled(MapTargetKind.Boss));
-            bool needTargets = s.TraceLines && s.TraceTargetMask != 0;
+            bool needMobs = s.MobDisplay || s.MobPacks || ((s.TraceLines || s.TargetIcons) && s.IsTargetEnabled(MapTargetKind.Boss));
+            bool needTargets = (s.TraceLines || s.TargetIcons) && s.TraceTargetMask != 0;
+            // Keep the shared icon snapshot fresh enough for completion detection even when the adaptive icon/target
+            // refresh has backed off to 15–30 s. Visible icons are recorded here too so a hide right after one of these
+            // beats is still recognised as a completed (revealed then hidden) event.
+            if ((s.MapIcons || needTargets) && now - _lastIconLifecycleMs >= IconLifecycleHeartbeatMs)
+            {
+                _lastIconLifecycleMs = now;
+                IReadOnlyList<MinimapIconInfo> live = GetMinimapIconsCached(IconLifecycleHeartbeatMs);
+                bool visibilityChanged = false;
+                for (int i = 0; i < live.Count; i++)
+                {
+                    MinimapIconInfo life = live[i];
+                    if (life.EntityId == 0 || string.IsNullOrEmpty(life.IconId)) continue;
+                    if (!life.IsHidden) _revealedIconIds.Add(life.EntityId);
+                    else if (_revealedIconIds.Contains(life.EntityId)) visibilityChanged = true;
+                }
+                if (visibilityChanged) _lastIconRefreshMs = 0;
+            }
             if (needTargets && _targets.Length > 0 && now - _lastTargetLivenessMs >= TargetLivenessIntervalMs)
             {
                 _lastTargetLivenessMs = now;
                 PruneFinishedTargets();
             }
-            bool pathWanted = needTargets && _walkGrid is not null && _targets.Length > 0;
+            bool pathWanted = s.TraceLines && s.TraceTargetMask != 0 && _walkGrid is not null && _targets.Length > 0;
 
             // Re-plan only for a valid move beyond the threshold, or after a target/terrain change (which sets _pathDirty).
             if (pathWanted && !_pathDirty)
@@ -1223,19 +1336,22 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                     MapHackDraw.DrawReveal(ui, in proj, _contours);
                 }
 
+                // Only target icons actually being drawn may suppress the overlapping map icon: with target icons
+                // off, the map-icon layer must keep its icon and its label.
+                MapTarget[] drawnTargets = s.TargetIcons && s.TraceTargetMask != 0 ? _targets : [];
                 if (s.MapIcons && _icons.Length > 0)
                 {
-                    MapIcons.Draw(ui, in proj, _icons, s.IconScale, s.IconLabels);
+                    MapIcons.Draw(ui, in proj, _icons, s.IconScale, s.IconLabels, drawnTargets);
                 }
 
-                if (s.TraceLines && s.TraceTargetMask != 0)
+                if ((s.TraceLines || s.TargetIcons) && s.TraceTargetMask != 0)
                 {
                     MapHackPath.TracePath[] paths = _tracePaths;
-                    if (paths.Length > 0)
+                    if (s.TraceLines && paths.Length > 0)
                     {
                         MapHackDraw.DrawTraceLines(ui, in proj, paths);
                     }
-                    if (_targets.Length > 0)
+                    if (s.TargetIcons && _targets.Length > 0)
                     {
                         MapHackDraw.DrawTargets(ui, in proj, _targets);
                     }
@@ -1689,10 +1805,10 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         // One Terrain.GetMinimapIcons() snapshot serves both the target list and the map-icon layer. The SDK call
         // walks the live icon list and may resize its native buffer more than once; sharing the result keeps that
         // cost from being paid twice for the same markers. The visible layers and their drawing are unchanged.
-        private IReadOnlyList<MinimapIconInfo> GetMinimapIconsCached()
+        private IReadOnlyList<MinimapIconInfo> GetMinimapIconsCached(long maxAgeMs = MinimapIconSharedCacheMs)
         {
             long now = Environment.TickCount64;
-            if (_minimapIconsCache is { } cached && now - _minimapIconsCacheAtMs < MinimapIconSharedCacheMs)
+            if (_minimapIconsCache is { } cached && now - _minimapIconsCacheAtMs < maxAgeMs)
             {
                 MapHackPerf.CountMinimapIconCacheHit();
                 return cached;
@@ -1851,7 +1967,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                     gy = wy / MapHackPath.GridToWorld;
                 }
                 float wz = SampleHeight(gx, gy, playerWz);
-                string label = ResolveDisplayName(icon.EntityId, fallbackLabel);
+                string label = ResolveMinimapIconLabel(icon, kind, fallbackLabel);
                 AddTargetDeduped(found, new MapTarget(kind, label, gx, gy, wx, wy, wz,
                     icon.EntityId, hasIconKind ? iconKind : null));
             }
@@ -1889,6 +2005,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 }
             }
 
+            DropGenericStrongboxTargets(found);
             if (found.Count == 0)
             {
                 if (_targets.Length != 0)
@@ -1967,6 +2084,11 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 if (!MapIcons.TryClassify(icon.IconId, out MapIconKind kind, out string label)) continue;
                 if (IsFinishedIcon(icon, kind)) continue;
                 if ((mask & (1u << (int)kind)) == 0) continue;
+                if (kind == MapIconKind.Strongbox)
+                {
+                    string specific = ResolveDisplayName(icon.EntityId, label);
+                    if (!string.IsNullOrEmpty(specific)) label = specific;
+                }
                 float gx = icon.GridX, gy = icon.GridY;
                 float wx = icon.WorldX != 0f ? icon.WorldX : gx * MapHackPath.GridToWorld;
                 float wy = icon.WorldY != 0f ? icon.WorldY : gy * MapHackPath.GridToWorld;
@@ -2017,17 +2139,63 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                     c.Position.Z != 0f ? c.Position.Z : SampleHeight(c.GridX, c.GridY, playerWz), c.EntityId));
             }
             if (_strongboxCache.Count > 4096) _strongboxCache.Clear();
+            DropGenericStrongboxesWithNamedNeighbor(found);
             _icons = [.. found];
         }
 
         private bool IsFinishedIcon(in MinimapIconInfo icon, MapIconKind kind)
         {
-            if (kind is not (MapIconKind.Shrine or MapIconKind.Delve or MapIconKind.MapOre or MapIconKind.Syndicate
-                or MapIconKind.Smuggler or MapIconKind.Strongbox)) return false;
             WorldEntitySnapshot? entity = _context.Game.World.GetEntity(icon.EntityId);
-            bool opened = entity is { } e && (e.Kind & WorldEntityKind.Opened) != 0;
-            return MapIcons.IsCompletedEntityIcon(kind, entity is not null, entity?.IsAlive == true,
-                entity?.IsTargetable == true, opened);
+            return MapIcons.IsFinished(icon, kind, entity, _revealedIconIds.Contains(icon.EntityId));
+        }
+
+        // The named "XX的保险箱" label comes from the chest while the generic icon can arrive separately. When both
+        // exist for the same box, keep only the named one. The radius is in grid cells; genuine separate boxes are
+        // far apart.
+        private const float StrongboxFamilyRadius = 6f;
+
+        private static void DropGenericStrongboxesWithNamedNeighbor(List<MapIcon> icons)
+        {
+            for (int i = icons.Count - 1; i >= 0; i--)
+            {
+                MapIcon box = icons[i];
+                if (box.Kind != MapIconKind.Strongbox
+                    || !string.Equals(box.Label?.Trim(), "保险箱", StringComparison.Ordinal)) continue;
+                bool hasNamed = false;
+                for (int j = 0; j < icons.Count && !hasNamed; j++)
+                {
+                    if (i == j) continue;
+                    MapIcon other = icons[j];
+                    if (other.Kind != MapIconKind.Strongbox) continue;
+                    string label = other.Label?.Trim() ?? string.Empty;
+                    if (label.Length == 0 || string.Equals(label, "保险箱", StringComparison.Ordinal)) continue;
+                    hasNamed = MathF.Abs(other.Gx - box.Gx) <= StrongboxFamilyRadius
+                        && MathF.Abs(other.Gy - box.Gy) <= StrongboxFamilyRadius;
+                }
+                if (hasNamed) icons.RemoveAt(i);
+            }
+        }
+
+        private static void DropGenericStrongboxTargets(List<MapTarget> targets)
+        {
+            for (int i = targets.Count - 1; i >= 0; i--)
+            {
+                MapTarget box = targets[i];
+                if (box.IconKind != MapIconKind.Strongbox
+                    || !string.Equals(box.Label.Trim(), "保险箱", StringComparison.Ordinal)) continue;
+                bool hasNamed = false;
+                for (int j = 0; j < targets.Count && !hasNamed; j++)
+                {
+                    if (i == j) continue;
+                    MapTarget other = targets[j];
+                    if (other.IconKind != MapIconKind.Strongbox) continue;
+                    string label = other.Label.Trim();
+                    if (label.Length == 0 || string.Equals(label, "保险箱", StringComparison.Ordinal)) continue;
+                    hasNamed = MathF.Abs(other.Gx - box.Gx) <= StrongboxFamilyRadius
+                        && MathF.Abs(other.Gy - box.Gy) <= StrongboxFamilyRadius;
+                }
+                if (hasNamed) targets.RemoveAt(i);
+            }
         }
 
         /// <summary>
@@ -2069,14 +2237,38 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 return now is { IsMonster: true } boss && (!boss.IsAlive || boss.Hp <= 0);
             }
             if (now is null) return true; // the event entity was removed: its icon/tag is stale
+            if (target.IconKind is { } kind)
+            {
+                // The same completion decision as the map-icon layer. A revealed icon the game hides (Essence,
+                // Breach, ...), an opened chest, an exhausted interaction or a dead monster all end here.
+                if (IsTargetIconGoneOrHidden(target.EntityId)) return true;
+                if (TryGetCachedIcon(target.EntityId, out MinimapIconInfo? current) && current is not null)
+                    return MapIcons.IsFinished(current, kind, now, _revealedIconIds.Contains(target.EntityId));
+                bool opened = (now.Kind & WorldEntityKind.Opened) != 0;
+                if (MapIcons.IsCompletedEntityIcon(kind, true, now.IsAlive, now.IsTargetable, opened)) return true;
+                return now.IsMonster && (!now.IsAlive || now.Hp <= 0);
+            }
             if ((now.Kind & WorldEntityKind.Opened) != 0) return true; // opened cache, strongbox, ...
-            if (now.IsMonster) return !now.IsAlive || now.Hp <= 0;
-            // Most league events (Essence, Breach, ...) keep a dead MinimapIcon marker entity. Their completion is the
-            // game hiding (or dropping) the icon, not the marker's own life. Read the shared icon snapshot so the tag
-            // goes away even when the next RefreshTargets pass is backed off; there is no native query on this path.
-            if (target.IconKind is not null && IsTargetIconGoneOrHidden(target.EntityId)) return true;
-            return target.IconKind is { } kind
-                && MapIcons.IsCompletedEntityIcon(kind, true, now.IsAlive, now.IsTargetable, false);
+            return now.IsMonster && (!now.IsAlive || now.Hp <= 0);
+        }
+
+        private bool IsMinimapIconCacheFresh() =>
+            _minimapIconsCache is not null && _minimapIconsCacheAtMs != 0
+            && Environment.TickCount64 - _minimapIconsCacheAtMs <= MinimapIconSharedCacheMs;
+
+        private bool TryGetCachedIcon(uint entityId, out MinimapIconInfo? icon)
+        {
+            icon = null;
+            if (entityId == 0 || !IsMinimapIconCacheFresh()) return false;
+            IReadOnlyList<MinimapIconInfo>? cached = _minimapIconsCache;
+            if (cached is null) return false;
+            for (int i = 0; i < cached.Count; i++)
+            {
+                if (cached[i].EntityId != entityId) continue;
+                icon = cached[i];
+                return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -2087,16 +2279,8 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private bool IsTargetIconGoneOrHidden(uint entityId)
         {
             if (entityId == 0) return false;
-            IReadOnlyList<MinimapIconInfo>? cached = _minimapIconsCache;
-            long at = _minimapIconsCacheAtMs;
-            if (cached is null || at == 0 || Environment.TickCount64 - at > MinimapIconSharedCacheMs) return false;
-            for (int i = 0; i < cached.Count; i++)
-            {
-                MinimapIconInfo icon = cached[i];
-                if (icon.EntityId != entityId) continue;
-                return icon.IsHidden;
-            }
-            return true;
+            if (!IsMinimapIconCacheFresh()) return false;
+            return !TryGetCachedIcon(entityId, out MinimapIconInfo? icon) || icon is null || icon.IsHidden;
         }
 
         // Same kinds at (nearly) the same cells: a moving boss within 3 cells does not restart the path search.
@@ -2243,6 +2427,24 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             if (_displayNameCache.Count > 512) _displayNameCache.Clear();
             _displayNameCache[entityId] = resolved;
             return resolved.Length > 0 ? resolved : fallback;
+        }
+
+        // The same native icon feeds both the icon layer and the trace-target layer. Use the reviewed map-icon
+        // name for every non-boss target so a target cannot show a second, unrelated native name for that marker.
+        // Boss targets keep their proper display names. A strongbox keeps the specific "XX的保险箱" name.
+        private string ResolveMinimapIconLabel(in MinimapIconInfo icon, MapTargetKind kind, string fallback)
+        {
+            if (kind != MapTargetKind.Boss
+                && MapIcons.TryClassify(icon.IconId, out MapIconKind iconKind, out string label))
+            {
+                if (iconKind == MapIconKind.Strongbox)
+                {
+                    string specific = ResolveDisplayName(icon.EntityId, label);
+                    if (!string.Equals(specific, label, StringComparison.Ordinal)) return specific;
+                }
+                return label;
+            }
+            return ResolveDisplayName(icon.EntityId, fallback);
         }
 
         // Native display names often append an English area name in parentheses,

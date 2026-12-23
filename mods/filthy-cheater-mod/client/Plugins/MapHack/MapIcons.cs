@@ -198,6 +198,20 @@ internal static class MapIcons
         };
     }
 
+    /// <summary>
+    /// The single completion decision shared by the map-icon layer and the target (path) layer. A revealed icon that
+    /// the game hides again is finished for every kind. The per-kind entity rules only add fallbacks for icons the
+    /// game leaves visible (Shrine / Delve / MapOre) or whose marker entity is gone/dead.
+    /// </summary>
+    public static bool IsFinished(in MinimapIconInfo icon, MapIconKind kind, WorldEntitySnapshot? entity, bool revealed)
+    {
+        if (icon.IsHidden && revealed) return true;
+        if (entity is not { } e) return false;
+        bool opened = (e.Kind & WorldEntityKind.Opened) != 0;
+        if (IsCompletedEntityIcon(kind, true, e.IsAlive, e.IsTargetable, opened)) return true;
+        return e.IsMonster && (!e.IsAlive || e.Hp <= 0);
+    }
+
     public static bool TryClassify(string iconId, out MapIconKind kind, out string label)
     {
         // "Some monster is here" markers are shared by many mechanics (BlightMonster is also baked into every
@@ -243,7 +257,8 @@ internal static class MapIcons
         list.Add(icon);
     }
 
-    public static void Draw(IOverlayDraw ui, in MapHackDraw.FrameProjector proj, ReadOnlySpan<MapIcon> icons, float scale, bool labels)
+    public static void Draw(IOverlayDraw ui, in MapHackDraw.FrameProjector proj, ReadOnlySpan<MapIcon> icons, float scale,
+        bool labels, ReadOnlySpan<MapTarget> targets)
     {
         float w = proj.ScreenW, h = proj.ScreenH;
         bool large = proj.LargeMapMode;
@@ -253,6 +268,9 @@ internal static class MapIcons
             ref readonly MapIcon icon = ref icons[i];
             if (!proj.TryProject(icon.Gx, icon.Gy, icon.Wx, icon.Wy, icon.Wz, out float sx, out float sy)) continue;
             if (sx < -16f || sx > w + 16f || sy < -16f || sy > h + 16f) continue;
+            // RefreshTargets and RefreshIcons read the same native minimap icon. When that marker is also a drawn
+            // target, let the target layer own the icon and tag instead of drawing two overlapping sets.
+            if (TryFindOverlappingDrawnTarget(in proj, targets, sx, sy)) continue;
             drawn++;
 
             var (glyph, baseCol) = Style[(int)icon.Kind];
@@ -273,5 +291,23 @@ internal static class MapIcons
                 ui.DrawText(lx + 4f, ly + 3f, col, icon.Label);
             }
         }
+    }
+
+    private static bool TryFindOverlappingDrawnTarget(
+        in MapHackDraw.FrameProjector proj,
+        ReadOnlySpan<MapTarget> targets,
+        float iconX,
+        float iconY)
+    {
+        for (int i = 0; i < targets.Length; i++)
+        {
+            MapTarget target = targets[i];
+            if (!proj.TryProjectDirection(target.Gx, target.Gy, target.Wx, target.Wy, target.Wz,
+                out float sx, out float sy, out bool onScreen) || !onScreen) continue;
+            float dx = sx - iconX;
+            float dy = sy - iconY;
+            if (dx * dx + dy * dy <= 1f) return true;
+        }
+        return false;
     }
 }

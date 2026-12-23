@@ -21,6 +21,8 @@
     "assembly": "filthy-cheater-mod.Client.dll",
     "depends": [],
     "overlays": [],
-    "replaces": []
+    "replaces": [],
+    "rawAccess": true,
+    "rawAccessJustification": "MapHack 的异界图鉴识别需要读取原生 UI 控件的缩放数值，用服务器节点表与控件位置对齐来确认异界界面已打开并隐藏地图透视。"
   }
 }
