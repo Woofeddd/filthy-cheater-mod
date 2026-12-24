@@ -1944,6 +1944,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
 
             // 1. Minimap icons (covers waypoints, checkpoints, exits, objectives, bosses across the area).
             IReadOnlyList<MinimapIconInfo> icons = GetMinimapIconsCached();
+            uint seenEventKinds = 0;
             for (int i = 0; i < icons.Count; i++)
             {
                 MinimapIconInfo icon = icons[i];
@@ -1956,6 +1957,9 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 bool hasIconKind = MapIcons.TryClassify(icon.IconId, out MapIconKind iconKind, out _);
                 if (hasIconKind && IsFinishedIcon(icon, iconKind)) continue;
                 if ((targetMask & (1 << (int)kind)) == 0) continue;
+                // Several native anchor rows can describe the same league encounter. Take only the first still-live
+                // representative for that kind in this pass so a distant portal/boss cannot add a second target.
+                if (hasIconKind && !MapIcons.TryTakeEventSlot(ref seenEventKinds, iconKind)) continue;
 
                 float gx = icon.GridX;
                 float gy = icon.GridY;
@@ -2077,6 +2081,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         {
             var found = new List<MapIcon>(64);
             IReadOnlyList<MinimapIconInfo> icons = GetMinimapIconsCached();
+            uint seenEventKinds = 0;
             for (int i = 0; i < icons.Count; i++)
             {
                 MinimapIconInfo icon = icons[i];
@@ -2084,6 +2089,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 if (!MapIcons.TryClassify(icon.IconId, out MapIconKind kind, out string label)) continue;
                 if (IsFinishedIcon(icon, kind)) continue;
                 if ((mask & (1u << (int)kind)) == 0) continue;
+                if (!MapIcons.TryTakeEventSlot(ref seenEventKinds, kind)) continue;
                 if (kind == MapIconKind.Strongbox)
                 {
                     string specific = ResolveDisplayName(icon.EntityId, label);
@@ -2559,36 +2565,26 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 return false;
             }
 
-            // Map & League Objectives (purple).
-            if (iconId.Contains("Shrine", StringComparison.OrdinalIgnoreCase)
-                || iconId.Equals("Breach", StringComparison.OrdinalIgnoreCase)
-                || iconId.Equals("Abyss", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Ritual", StringComparison.OrdinalIgnoreCase)
-                || iconId.Equals("Essence", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Strongbox", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Harvest", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Expedition", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Legion", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Blight", StringComparison.OrdinalIgnoreCase)
-                || iconId.Equals("UltimatumAltar", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Labyrinth", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Incursion", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Heist", StringComparison.OrdinalIgnoreCase)
-                || iconId.Equals("BetrayalSymbolCatarina", StringComparison.OrdinalIgnoreCase)
-                || iconId.Equals("BetrayalSymbolDjinn", StringComparison.OrdinalIgnoreCase)
-                || iconId.Equals("BetrayalSymbolCart", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Delirium", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Valdo", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Quest", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("OreType", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Smuggler", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Sumggler", StringComparison.OrdinalIgnoreCase) // GGG typo in MinimapIcons.datc64
-                || iconId.Contains("Altar", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Switch", StringComparison.OrdinalIgnoreCase)
-                || iconId.Contains("Lever", StringComparison.OrdinalIgnoreCase))
+            // Reuse the icon layer's primary-anchor whitelist so both layers agree on event labels. A separate
+            // substring list here used to turn Reward*, channels, chests and ambient pieces into extra path
+            // targets even after the icon layer stopped drawing them.
+            if (MapIcons.TryClassify(iconId, out MapIconKind objectiveKind, out string objectiveLabel))
+            {
+                kind = objectiveKind switch
+                {
+                    MapIconKind.Waypoint => MapTargetKind.Waypoint,
+                    MapIconKind.Checkpoint => MapTargetKind.Checkpoint,
+                    MapIconKind.Exit => MapTargetKind.Exit,
+                    _ => MapTargetKind.Objective,
+                };
+                label = objectiveLabel;
+                return true;
+            }
+            // Valdo chests have no MapIconKind yet but are still navigation targets.
+            if (iconId.Contains("Valdo", StringComparison.OrdinalIgnoreCase))
             {
                 kind = MapTargetKind.Objective;
-                label = FormatIconLabel(iconId, "地图目标");
+                label = "地图目标";
                 return true;
             }
 

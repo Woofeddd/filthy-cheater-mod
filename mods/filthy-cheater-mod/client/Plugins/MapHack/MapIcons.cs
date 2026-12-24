@@ -105,17 +105,11 @@ internal static class MapIcons
         ("Stairs", MapIconKind.Exit, "楼梯"),
         ("Shrine", MapIconKind.Shrine, "神龛"),
         ("Strongbox", MapIconKind.Strongbox, "保险箱"),
-        ("Ritual", MapIconKind.Ritual, "仪式"),
-        ("Expedition", MapIconKind.Expedition, "先祖秘藏"),
-        ("Legion", MapIconKind.Legion, "永恒军团"),
         ("Blight", MapIconKind.Blight, "凋落"),
-        ("Delirium", MapIconKind.Delirium, "惊悸迷雾"),
         ("Heist", MapIconKind.Heist, "夺宝奇兵"),
-        ("Incursion", MapIconKind.Incursion, "穿越"),
         ("Altar", MapIconKind.Altar, "祭坛"),
         ("Smuggler", MapIconKind.Smuggler, "走私者秘藏"),
         ("Sumggler", MapIconKind.Smuggler, "走私者秘藏"), // GGG typo in MinimapIcons.datc64
-        ("Labyrinth", MapIconKind.Trial, "试炼"),
         ("Switch", MapIconKind.Switch, "开关"),
         ("Lever", MapIconKind.Switch, "拉杆"),
         ("Quest", MapIconKind.Quest, "任务"),
@@ -140,12 +134,29 @@ internal static class MapIcons
         ("OreTypeDemonCopper", MapIconKind.MapOre, "矿藏"),
         ("OreTypeCrimsonIron", MapIconKind.MapOre, "矿藏"),
         ("OreTypeBismuth", MapIconKind.MapOre, "矿藏"),
+        // League events have many decorative/transient rows sharing the league name. Only the actual primary
+        // anchors are listed here; Reward*, *Inactive and RitualRuneFinished were previously picked up by broad
+        // substring rules and produced duplicate or stale labels. Keep these exact after reviewing the table.
+        ("AbyssPitActive", MapIconKind.Abyss, "深渊"),
+        ("AbyssCrackActive", MapIconKind.Abyss, "深渊"),
+        ("AbyssChestActive", MapIconKind.Abyss, "深渊"),
+        ("AfflictionInitiator", MapIconKind.Delirium, "惊悸迷雾"),
+        ("DeliriumBoss1", MapIconKind.Delirium, "惊悸迷雾"),
+        ("DeliriumBossFinal", MapIconKind.Delirium, "惊悸迷雾"),
+        ("RitualRune", MapIconKind.Ritual, "仪式"),
+        ("ExpeditionDetonator", MapIconKind.Expedition, "先祖秘藏"),
+        ("ExpeditionBoss", MapIconKind.Expedition, "先祖秘藏"),
+        ("LegionInitiator", MapIconKind.Legion, "永恒军团"),
+        ("LegionGeneric", MapIconKind.Legion, "永恒军团"),
         ("HarvestPortal", MapIconKind.Harvest, "古灵庄园"),
         ("HarvestOshabiBoss", MapIconKind.Harvest, "古灵庄园"),
         ("Essence", MapIconKind.Essence, "精华"),
         ("Breach", MapIconKind.Breach, "裂隙"),
         ("Abyss", MapIconKind.Abyss, "深渊"),
         ("UltimatumAltar", MapIconKind.Ultimatum, "最后通牒"),
+        ("IncursionArchitectReplace", MapIconKind.Incursion, "穿越"),
+        ("IncursionArchitectUpgrade", MapIconKind.Incursion, "穿越"),
+        ("Labyrinth", MapIconKind.Trial, "试炼"),
         ("DelveMineralVein", MapIconKind.Delve, "地心探索"),
         ("BetrayalSymbolCatarina", MapIconKind.Syndicate, "不朽辛迪加"),
         ("BetrayalSymbolDjinn", MapIconKind.Syndicate, "不朽辛迪加"),
@@ -163,6 +174,25 @@ internal static class MapIcons
             if (i >= 0) mask |= 1u << i;
         }
         return mask;
+    }
+
+    /// <summary>One league encounter can expose several valid anchor rows; keep a single visible representative.</summary>
+    public static bool IsSingleEventMarker(MapIconKind kind) => kind switch
+    {
+        MapIconKind.Abyss or MapIconKind.Breach or MapIconKind.Blight or MapIconKind.Delirium
+            or MapIconKind.Expedition or MapIconKind.Legion or MapIconKind.Harvest or MapIconKind.Ultimatum
+            or MapIconKind.Heist or MapIconKind.Syndicate or MapIconKind.Incursion or MapIconKind.Trial => true,
+        _ => false,
+    };
+
+    /// <summary>Returns false for later icons of the same single-event kind during one refresh pass.</summary>
+    public static bool TryTakeEventSlot(ref uint seenKinds, MapIconKind kind)
+    {
+        if (!IsSingleEventMarker(kind)) return true;
+        uint bit = 1u << (int)kind;
+        if ((seenKinds & bit) != 0) return false;
+        seenKinds |= bit;
+        return true;
     }
 
     /// <summary>
@@ -249,6 +279,15 @@ internal static class MapIcons
             label = string.Empty;
             return false;
         }
+        // Reward chests and retired pieces belong to an event but never identify a live objective.
+        if (iconId.StartsWith("Reward", StringComparison.OrdinalIgnoreCase)
+            || iconId.EndsWith("Inactive", StringComparison.OrdinalIgnoreCase)
+            || iconId.Equals("RitualRuneFinished", StringComparison.OrdinalIgnoreCase))
+        {
+            kind = default;
+            label = string.Empty;
+            return false;
+        }
         // The map-icon layer must not repeat the label for every Blight lane/reward marker. BlightBoss remains
         // a Boss target (handled by TryClassifyMinimapIcon) rather than a second "凋落" map icon.
         if (IsBlightSubIcon(iconId) || iconId.Equals("BlightBoss", StringComparison.OrdinalIgnoreCase))
@@ -271,6 +310,23 @@ internal static class MapIcons
                 label = exactLabel;
                 return true;
             }
+        }
+        // Anything left in these league families after the exact anchors above is a sub/retired state. This
+        // guard matters for rows such as LabyrinthLever, which would otherwise fall through to the generic Lever rule.
+        if (iconId.StartsWith("Abyss", StringComparison.OrdinalIgnoreCase)
+            || iconId.StartsWith("Affliction", StringComparison.OrdinalIgnoreCase)
+            || iconId.StartsWith("Delirium", StringComparison.OrdinalIgnoreCase)
+            || iconId.StartsWith("Ritual", StringComparison.OrdinalIgnoreCase)
+            || iconId.StartsWith("Expedition", StringComparison.OrdinalIgnoreCase)
+            || iconId.StartsWith("Legion", StringComparison.OrdinalIgnoreCase)
+            || iconId.StartsWith("Harvest", StringComparison.OrdinalIgnoreCase)
+            || iconId.StartsWith("Ultimatum", StringComparison.OrdinalIgnoreCase)
+            || iconId.StartsWith("Incursion", StringComparison.OrdinalIgnoreCase)
+            || iconId.StartsWith("Labyrinth", StringComparison.OrdinalIgnoreCase))
+        {
+            kind = default;
+            label = string.Empty;
+            return false;
         }
         foreach (var (key, k, l) in Rules)
         {

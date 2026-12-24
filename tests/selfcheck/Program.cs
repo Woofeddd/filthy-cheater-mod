@@ -51,6 +51,58 @@ Check(!MapIcons.IsBlightSubIcon("BlightCore") && !MapIcons.IsBlightSubIcon("Shri
     "the pump anchor and unrelated icons are not suppressed as Blight pieces");
 Check(!MapIcons.IsBlightSubIcon("BlightBoss") && !MapIcons.TryClassify("BlightBoss", out _, out _),
     "BlightBoss stays a Boss target, not a second 凋落 map icon");
+foreach (var (anchor, expectedKind, expectedLabel) in new (string, MapIconKind, string)[]
+         {
+             ("Abyss", MapIconKind.Abyss, "深渊"),
+             ("AbyssPitActive", MapIconKind.Abyss, "深渊"),
+             ("AbyssCrackActive", MapIconKind.Abyss, "深渊"),
+             ("AbyssChestActive", MapIconKind.Abyss, "深渊"),
+             ("AfflictionInitiator", MapIconKind.Delirium, "惊悸迷雾"),
+             ("DeliriumBoss1", MapIconKind.Delirium, "惊悸迷雾"),
+             ("DeliriumBossFinal", MapIconKind.Delirium, "惊悸迷雾"),
+             ("RitualRune", MapIconKind.Ritual, "仪式"),
+             ("ExpeditionDetonator", MapIconKind.Expedition, "先祖秘藏"),
+             ("ExpeditionBoss", MapIconKind.Expedition, "先祖秘藏"),
+             ("LegionInitiator", MapIconKind.Legion, "永恒军团"),
+             ("LegionGeneric", MapIconKind.Legion, "永恒军团"),
+             ("IncursionArchitectReplace", MapIconKind.Incursion, "穿越"),
+             ("IncursionArchitectUpgrade", MapIconKind.Incursion, "穿越"),
+             ("Labyrinth", MapIconKind.Trial, "试炼"),
+         })
+{
+    Check(MapIcons.TryClassify(anchor, out var actualKind, out var actualLabel)
+        && actualKind == expectedKind && actualLabel == expectedLabel,
+        "verified primary event anchor: " + anchor);
+}
+foreach (string subicon in new[]
+         {
+             "AbyssPitInactive", "AbyssCrackInactive", "AbyssChestInactive", "AbyssPillar", "AbyssCrack",
+             "RitualRuneFinished", "RewardChestDelirium", "RewardChestRitual", "RewardChestExpedition",
+             "RewardChestLegion", "RewardChestHeist", "RewardChestLabyrinth",
+             "ExpeditionChest1", "ExpeditionChest2", "ExpeditionChest3", "ExpeditionDynamite",
+             "ExpeditionSpecialRemnant", "ExpeditionStash", "ExpeditionFaridunComander",
+             "LegionCocoonCrystal", "IncursionCraftingBench", "IncursionCraftingBenchGem",
+             "IncursionCraftingBenchSacrifice", "IncursionDoorLocked", "IncursionDoorOpen",
+             "LabyrinthDoor", "LabyrinthEnchant", "LabyrinthGoldKey", "LabyrinthSilverKey",
+             "LabyrinthLever", "RewardLabyrinth",
+         })
+    Check(!MapIcons.TryClassify(subicon, out _, out _),
+        "retired/reward/internal event icon is not an event label: " + subicon);
+uint seenEvents = 0;
+Check(MapIcons.TryTakeEventSlot(ref seenEvents, MapIconKind.Abyss)
+    && !MapIcons.TryTakeEventSlot(ref seenEvents, MapIconKind.Abyss)
+    && MapIcons.TryTakeEventSlot(ref seenEvents, MapIconKind.Harvest)
+    && !MapIcons.TryTakeEventSlot(ref seenEvents, MapIconKind.Harvest)
+    && MapIcons.TryTakeEventSlot(ref seenEvents, MapIconKind.Shrine)
+    && MapIcons.TryTakeEventSlot(ref seenEvents, MapIconKind.Shrine),
+    "multi-anchor league events take one slot, distinct shrines do not");
+Check(MapIcons.IsSingleEventMarker(MapIconKind.Abyss) && MapIcons.IsSingleEventMarker(MapIconKind.Delirium)
+    && MapIcons.IsSingleEventMarker(MapIconKind.Expedition) && MapIcons.IsSingleEventMarker(MapIconKind.Legion)
+    && MapIcons.IsSingleEventMarker(MapIconKind.Harvest) && MapIcons.IsSingleEventMarker(MapIconKind.Heist)
+    && MapIcons.IsSingleEventMarker(MapIconKind.Incursion) && MapIcons.IsSingleEventMarker(MapIconKind.Trial)
+    && !MapIcons.IsSingleEventMarker(MapIconKind.Ritual) && !MapIcons.IsSingleEventMarker(MapIconKind.Strongbox)
+    && !MapIcons.IsSingleEventMarker(MapIconKind.Essence) && !MapIcons.IsSingleEventMarker(MapIconKind.Altar),
+    "single-event marker set keeps multi-altar/multi-shrine kinds independent");
 var list = new List<MapIcon>();
 MapIcons.AddDeduped(list, new MapIcon(MapIconKind.Shrine, "Shrine", 10, 10, 0, 0, 0));
 MapIcons.AddDeduped(list, new MapIcon(MapIconKind.Shrine, "Shrine", 12, 11, 0, 0, 0));
