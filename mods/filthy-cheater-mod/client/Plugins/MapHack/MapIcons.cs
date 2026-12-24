@@ -140,6 +140,7 @@ internal static class MapIcons
         ("OreTypeDemonCopper", MapIconKind.MapOre, "矿藏"),
         ("OreTypeCrimsonIron", MapIconKind.MapOre, "矿藏"),
         ("OreTypeBismuth", MapIconKind.MapOre, "矿藏"),
+        ("HarvestPortal", MapIconKind.Harvest, "古灵庄园"),
         ("HarvestOshabiBoss", MapIconKind.Harvest, "古灵庄园"),
         ("Essence", MapIconKind.Essence, "精华"),
         ("Breach", MapIconKind.Breach, "裂隙"),

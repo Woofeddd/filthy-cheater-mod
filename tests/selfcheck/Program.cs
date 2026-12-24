@@ -12,6 +12,18 @@ Check(AutoKeys.Seconds("4") == 4000 && AutoKeys.Seconds("0.5") == 500 && AutoKey
 Check(Enumerable.Range(0, 256).All(vk => vk == 0 || Keys.Parse(Keys.Name((ushort)vk)) == vk), "every key name reads back");
 Check(MapIcons.TryClassify("StrongboxHeist", out var k1, out _) && k1 == MapIconKind.Strongbox, "strongbox before heist");
 Check(MapIcons.TryClassify("SumgglersCache", out var k2, out _) && k2 == MapIconKind.Smuggler, "GGG's typo still a smuggler cache");
+Check(MapIcons.TryClassify("HarvestPortal", out var harvestPortalKind, out var harvestPortalLabel)
+    && harvestPortalKind == MapIconKind.Harvest && harvestPortalLabel == "古灵庄园"
+    && MapIcons.TryClassify("HarvestOshabiBoss", out var harvestBossKind, out var harvestBossLabel)
+    && harvestBossKind == MapIconKind.Harvest && harvestBossLabel == "古灵庄园",
+    "an unfinished Sacred Grove portal and its boss are Harvest 古灵庄园 anchors");
+foreach (string subicon in new[]
+         {
+             "HarvestCollectorBlue", "HarvestCondenserNeutral", "HarvestDisperserPurple",
+             "HarvestStanchionYellow", "HarvestHorticraftingStation", "HarvestPlantBoosterRed", "HarvestSeedCache",
+         })
+    Check(!MapIcons.TryClassify(subicon, out _, out _),
+        "Harvest ambient garden subicon is not an event label: " + subicon);
 Check(MapIcons.IsSmugglersCacheIcon("HeistSumgglersCache")
     && MapIcons.TryClassify("HeistSumgglersCache", out var cacheKind, out var cacheLabel)
     && cacheKind == MapIconKind.Smuggler && cacheLabel == "走私者秘藏",
