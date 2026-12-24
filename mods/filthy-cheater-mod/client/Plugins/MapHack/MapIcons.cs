@@ -165,6 +165,8 @@ internal static class MapIcons
         ("Breach", MapIconKind.Breach, "裂隙"),
         ("Abyss", MapIconKind.Abyss, "深渊"),
         ("UltimatumAltar", MapIconKind.Ultimatum, "最后通牒"),
+        // IncursionPortalBase.ot (Alva's IncursionPortal1/2) uses the IncursionCraftingBench icon row.
+        ("IncursionCraftingBench", MapIconKind.Incursion, "穿越"),
         ("IncursionArchitectReplace", MapIconKind.Incursion, "穿越"),
         ("IncursionArchitectUpgrade", MapIconKind.Incursion, "穿越"),
         ("Labyrinth", MapIconKind.Trial, "试炼"),
