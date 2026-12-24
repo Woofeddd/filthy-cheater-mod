@@ -212,12 +212,34 @@ internal static class MapIcons
         return e.IsMonster && (!e.IsAlive || e.Hp <= 0);
     }
 
+    private static bool IsBlightEventAnchor(string iconId) =>
+        iconId.Equals("BlightCore", StringComparison.OrdinalIgnoreCase)
+        || iconId.Equals("BlightBoss", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// BlightPath/BlightPathInactive dot every lane cell, and BlightSpawner/BlightPortal*/Reward*Blight are
+    /// transient lane or reward pieces. They share the "Blight" substring but are not one objective per event.
+    /// Only BlightCore is the map-event anchor; BlightBoss is owned by the Boss target rule instead.
+    /// </summary>
+    public static bool IsBlightSubIcon(string iconId) =>
+        !string.IsNullOrEmpty(iconId)
+        && iconId.Contains("Blight", StringComparison.OrdinalIgnoreCase)
+        && !IsBlightEventAnchor(iconId);
+
     public static bool TryClassify(string iconId, out MapIconKind kind, out string label)
     {
         // "Some monster is here" markers are shared by many mechanics (BlightMonster is also baked into every
         // Breach Hive Hiveborn) and are not league objectives. Drawing them as Blight used to cover a Hive with
         // "凋落" labels; targets already skip any icon id containing "Monster" for the same reason.
         if (iconId.Contains("Monster", StringComparison.OrdinalIgnoreCase))
+        {
+            kind = default;
+            label = string.Empty;
+            return false;
+        }
+        // The map-icon layer must not repeat the label for every Blight lane/reward marker. BlightBoss remains
+        // a Boss target (handled by TryClassifyMinimapIcon) rather than a second "凋落" map icon.
+        if (IsBlightSubIcon(iconId) || iconId.Equals("BlightBoss", StringComparison.OrdinalIgnoreCase))
         {
             kind = default;
             label = string.Empty;

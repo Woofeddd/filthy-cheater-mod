@@ -2507,6 +2507,16 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 return true;
             }
 
+            // One Blight encounter has dozens of lane dots (BlightPath/BlightPathInactive), spawners, lane-end
+            // portals and reward pieces. They all contain "Blight" but only BlightCore is the event objective;
+            // BlightBoss has already been classified as Boss above. Never turn every piece into another target.
+            if (MapIcons.IsBlightSubIcon(iconId))
+            {
+                kind = default;
+                label = string.Empty;
+                return false;
+            }
+
             // Area Exits / Doors / Entrances (purple).
             if (iconId.Equals("EntrancePortal", StringComparison.OrdinalIgnoreCase)
                 || iconId.Equals("LabyrinthDoor", StringComparison.OrdinalIgnoreCase)

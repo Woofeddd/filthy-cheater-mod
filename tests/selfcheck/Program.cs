@@ -13,11 +13,28 @@ Check(Enumerable.Range(0, 256).All(vk => vk == 0 || Keys.Parse(Keys.Name((ushort
 Check(MapIcons.TryClassify("StrongboxHeist", out var k1, out _) && k1 == MapIconKind.Strongbox, "strongbox before heist");
 Check(MapIcons.TryClassify("SumgglersCache", out var k2, out _) && k2 == MapIconKind.Smuggler, "GGG's typo still a smuggler cache");
 Check(!MapIcons.TryClassify("PlayerArrow", out _, out _), "unknown icon is skipped");
+Check(MapIcons.TryClassify("BlightCore", out var blightCore, out var blightLabel)
+    && blightCore == MapIconKind.Blight && blightLabel == "凋落", "the Blight pump is the one event label");
+foreach (string piece in new[]
+         {
+             "BlightPath", "BlightPathInactive", "BlightSpawner", "BlightMonster",
+             "BlightPortalCold", "BlightPortalFire", "BlightPortalLightning", "BlightPortalMinion",
+             "BlightPortalPhysical", "RewardBlight", "RewardChestBlight",
+         })
+{
+    Check(MapIcons.IsBlightSubIcon(piece) && !MapIcons.TryClassify(piece, out _, out _),
+        "Blight lane/portal/reward piece is not a second 凋落 map icon: " + piece);
+}
+Check(!MapIcons.IsBlightSubIcon("BlightCore") && !MapIcons.IsBlightSubIcon("Shrine"),
+    "the pump anchor and unrelated icons are not suppressed as Blight pieces");
+Check(!MapIcons.IsBlightSubIcon("BlightBoss") && !MapIcons.TryClassify("BlightBoss", out _, out _),
+    "BlightBoss stays a Boss target, not a second 凋落 map icon");
 var list = new List<MapIcon>();
 MapIcons.AddDeduped(list, new MapIcon(MapIconKind.Shrine, "Shrine", 10, 10, 0, 0, 0));
 MapIcons.AddDeduped(list, new MapIcon(MapIconKind.Shrine, "Shrine", 12, 11, 0, 0, 0));
 MapIcons.AddDeduped(list, new MapIcon(MapIconKind.Essence, "Essence", 12, 11, 0, 0, 0));
 Check(list.Count == 2, "same kind within 3 cells is one icon");
+if (args is ["maphack-icons"]) { Console.WriteLine("all ok"); return; }
 
 var map = new MapHackSettings();
 Check(map.IconKinds.Value == (1u << Enum.GetValues<MapIconKind>().Length) - 1 && map.IsTargetEnabled(MapTargetKind.Boss), "every icon kind and target is on at first");
