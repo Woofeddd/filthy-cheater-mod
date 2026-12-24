@@ -226,6 +226,17 @@ internal static class MapIcons
         && iconId.Contains("Blight", StringComparison.OrdinalIgnoreCase)
         && !IsBlightEventAnchor(iconId);
 
+    /// <summary>
+    /// The real MinimapIcons row is HeistSumgglersCache (GGG's "Sumggler" typo, with a Heist prefix). It is the
+    /// Smuggler's Cache map objective, not a Heist contract/lock icon, so it must be matched before the broad Heist
+    /// rule; otherwise the opened cache is judged with the Heist completion rule and its label never clears.
+    /// </summary>
+    public static bool IsSmugglersCacheIcon(string iconId) =>
+        iconId.Equals("HeistSumgglersCache", StringComparison.OrdinalIgnoreCase)
+        || iconId.Equals("HeistSmugglersCache", StringComparison.OrdinalIgnoreCase)
+        || iconId.Equals("SumgglersCache", StringComparison.OrdinalIgnoreCase)
+        || iconId.Equals("SmugglersCache", StringComparison.OrdinalIgnoreCase);
+
     public static bool TryClassify(string iconId, out MapIconKind kind, out string label)
     {
         // "Some monster is here" markers are shared by many mechanics (BlightMonster is also baked into every
@@ -244,6 +255,12 @@ internal static class MapIcons
             kind = default;
             label = string.Empty;
             return false;
+        }
+        if (IsSmugglersCacheIcon(iconId))
+        {
+            kind = MapIconKind.Smuggler;
+            label = "走私者秘藏";
+            return true;
         }
         foreach (var (id, exactKind, exactLabel) in ExactRules)
         {

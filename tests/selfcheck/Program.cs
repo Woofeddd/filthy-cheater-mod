@@ -12,6 +12,16 @@ Check(AutoKeys.Seconds("4") == 4000 && AutoKeys.Seconds("0.5") == 500 && AutoKey
 Check(Enumerable.Range(0, 256).All(vk => vk == 0 || Keys.Parse(Keys.Name((ushort)vk)) == vk), "every key name reads back");
 Check(MapIcons.TryClassify("StrongboxHeist", out var k1, out _) && k1 == MapIconKind.Strongbox, "strongbox before heist");
 Check(MapIcons.TryClassify("SumgglersCache", out var k2, out _) && k2 == MapIconKind.Smuggler, "GGG's typo still a smuggler cache");
+Check(MapIcons.IsSmugglersCacheIcon("HeistSumgglersCache")
+    && MapIcons.TryClassify("HeistSumgglersCache", out var cacheKind, out var cacheLabel)
+    && cacheKind == MapIconKind.Smuggler && cacheLabel == "走私者秘藏",
+    "the real HeistSumgglersCache row is a Smuggler's Cache, not a Heist objective");
+Check(MapIcons.TryClassify("HeistAgility", out var heistKind, out _) && heistKind == MapIconKind.Heist,
+    "real Heist contract/lock icons stay Heist");
+Check(MapIcons.IsCompletedEntityIcon(MapIconKind.Smuggler, true, true, true, isOpened: true)
+    && !MapIcons.IsCompletedEntityIcon(MapIconKind.Smuggler, true, true, true, isOpened: false)
+    && !MapIcons.IsCompletedEntityIcon(MapIconKind.Heist, true, true, true, isOpened: true),
+    "an opened Smuggler's Cache completes under Smuggler kind, not under Heist");
 Check(!MapIcons.TryClassify("PlayerArrow", out _, out _), "unknown icon is skipped");
 Check(MapIcons.TryClassify("BlightCore", out var blightCore, out var blightLabel)
     && blightCore == MapIconKind.Blight && blightLabel == "凋落", "the Blight pump is the one event label");

@@ -2610,7 +2610,10 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             if (iconId.Contains("Legion", StringComparison.OrdinalIgnoreCase)) return "永恒军团";
             if (iconId.Contains("Blight", StringComparison.OrdinalIgnoreCase)) return "凋落";
             if (iconId.Contains("Ultimatum", StringComparison.OrdinalIgnoreCase)) return "最后通牒";
-            if (iconId.Contains("Heist", StringComparison.OrdinalIgnoreCase) || iconId.Contains("Sumggler", StringComparison.OrdinalIgnoreCase)) return "夺宝奇兵";
+            if (MapIcons.IsSmugglersCacheIcon(iconId)
+                || iconId.Contains("Smuggler", StringComparison.OrdinalIgnoreCase)
+                || iconId.Contains("Sumggler", StringComparison.OrdinalIgnoreCase)) return "走私者秘藏";
+            if (iconId.Contains("Heist", StringComparison.OrdinalIgnoreCase)) return "夺宝奇兵";
             if (iconId.Contains("Betrayal", StringComparison.OrdinalIgnoreCase)) return "密教";
             if (iconId.Contains("Delirium", StringComparison.OrdinalIgnoreCase)) return "惊悸迷雾";
             if (iconId.Contains("Labyrinth", StringComparison.OrdinalIgnoreCase)) return "迷宫";
