@@ -140,6 +140,8 @@ internal static class MapIcons
         ("IncursionDoorOpen", MapIconKind.Exit, "区域出口"),
         ("LabyrinthDoor", MapIconKind.Exit, "区域出口"),
         ("SynthesisFragmentEntrance", MapIconKind.Exit, "区域出口"),
+        // Vaal side-area entrances use the dedicated MinimapIcons.VaalSideArea row (not an *Entrance* name).
+        ("VaalSideArea", MapIconKind.Exit, "腐化区域入口"),
         // LabyrinthLever.ot is reused by many map switch objects outside the Labyrinth, not just a trial piece.
         ("LabyrinthLever", MapIconKind.Switch, "拉杆"),
         ("OreTypeVerisium", MapIconKind.MapOre, "矿藏"),
