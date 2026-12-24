@@ -64,6 +64,8 @@ foreach (var (anchor, expectedKind, expectedLabel) in new (string, MapIconKind, 
              ("IncursionDoorOpen", MapIconKind.Exit, "区域出口"),
              ("LabyrinthDoor", MapIconKind.Exit, "区域出口"),
              ("SynthesisFragmentEntrance", MapIconKind.Exit, "区域出口"),
+             ("LabyrinthLever", MapIconKind.Switch, "拉杆"),
+             ("HarvestPlantBoosterBlue", MapIconKind.Harvest, "古灵庄园"),
              ("Abyss", MapIconKind.Abyss, "深渊"),
              ("AbyssPitActive", MapIconKind.Abyss, "深渊"),
              ("AbyssCrackActive", MapIconKind.Abyss, "深渊"),
@@ -96,7 +98,7 @@ foreach (string subicon in new[]
              "LegionCocoonCrystal", "IncursionCraftingBenchGem",
              "IncursionCraftingBenchSacrifice",
              "LabyrinthEnchant", "LabyrinthGoldKey", "LabyrinthSilverKey",
-             "LabyrinthLever", "RewardLabyrinth",
+             "RewardLabyrinth",
          })
     Check(!MapIcons.TryClassify(subicon, out _, out _),
         "retired/reward/internal event icon is not an event label: " + subicon);

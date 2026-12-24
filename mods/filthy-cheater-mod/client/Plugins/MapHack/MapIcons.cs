@@ -140,6 +140,8 @@ internal static class MapIcons
         ("IncursionDoorOpen", MapIconKind.Exit, "区域出口"),
         ("LabyrinthDoor", MapIconKind.Exit, "区域出口"),
         ("SynthesisFragmentEntrance", MapIconKind.Exit, "区域出口"),
+        // LabyrinthLever.ot is reused by many map switch objects outside the Labyrinth, not just a trial piece.
+        ("LabyrinthLever", MapIconKind.Switch, "拉杆"),
         ("OreTypeVerisium", MapIconKind.MapOre, "矿藏"),
         ("OreTypePetrifiedWood", MapIconKind.MapOre, "矿藏"),
         ("OreTypeDemonCopper", MapIconKind.MapOre, "矿藏"),
@@ -160,6 +162,8 @@ internal static class MapIcons
         ("LegionInitiator", MapIconKind.Legion, "永恒军团"),
         ("LegionGeneric", MapIconKind.Legion, "永恒军团"),
         ("HarvestPortal", MapIconKind.Harvest, "古灵庄园"),
+        // soultree.ot (Oshabi's tree before the boss emerges) uses this row; the generic planter rows stay excluded.
+        ("HarvestPlantBoosterBlue", MapIconKind.Harvest, "古灵庄园"),
         ("HarvestOshabiBoss", MapIconKind.Harvest, "古灵庄园"),
         ("Essence", MapIconKind.Essence, "精华"),
         ("Breach", MapIconKind.Breach, "裂隙"),
