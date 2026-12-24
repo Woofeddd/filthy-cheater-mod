@@ -53,6 +53,17 @@ Check(!MapIcons.IsBlightSubIcon("BlightBoss") && !MapIcons.TryClassify("BlightBo
     "BlightBoss stays a Boss target, not a second 凋落 map icon");
 foreach (var (anchor, expectedKind, expectedLabel) in new (string, MapIconKind, string)[]
          {
+             ("Entrance", MapIconKind.Exit, "区域入口"),
+             ("EntrancePortal", MapIconKind.Exit, "区域出口"),
+             ("AreaTransition", MapIconKind.Exit, "区域出口"),
+             ("Stairs", MapIconKind.Exit, "楼梯"),
+             ("AncestralArenaEntrance", MapIconKind.Exit, "区域出口"),
+             ("AzmeriWoodsEntrance", MapIconKind.Exit, "区域出口"),
+             ("ExpeditionCavernEntrance", MapIconKind.Exit, "区域出口"),
+             ("IncursionDoorLocked", MapIconKind.Exit, "区域出口"),
+             ("IncursionDoorOpen", MapIconKind.Exit, "区域出口"),
+             ("LabyrinthDoor", MapIconKind.Exit, "区域出口"),
+             ("SynthesisFragmentEntrance", MapIconKind.Exit, "区域出口"),
              ("Abyss", MapIconKind.Abyss, "深渊"),
              ("AbyssPitActive", MapIconKind.Abyss, "深渊"),
              ("AbyssCrackActive", MapIconKind.Abyss, "深渊"),
@@ -72,7 +83,7 @@ foreach (var (anchor, expectedKind, expectedLabel) in new (string, MapIconKind, 
 {
     Check(MapIcons.TryClassify(anchor, out var actualKind, out var actualLabel)
         && actualKind == expectedKind && actualLabel == expectedLabel,
-        "verified primary event anchor: " + anchor);
+        "verified primary icon anchor: " + anchor);
 }
 foreach (string subicon in new[]
          {
@@ -82,8 +93,8 @@ foreach (string subicon in new[]
              "ExpeditionChest1", "ExpeditionChest2", "ExpeditionChest3", "ExpeditionDynamite",
              "ExpeditionSpecialRemnant", "ExpeditionStash", "ExpeditionFaridunComander",
              "LegionCocoonCrystal", "IncursionCraftingBench", "IncursionCraftingBenchGem",
-             "IncursionCraftingBenchSacrifice", "IncursionDoorLocked", "IncursionDoorOpen",
-             "LabyrinthDoor", "LabyrinthEnchant", "LabyrinthGoldKey", "LabyrinthSilverKey",
+             "IncursionCraftingBenchSacrifice",
+             "LabyrinthEnchant", "LabyrinthGoldKey", "LabyrinthSilverKey",
              "LabyrinthLever", "RewardLabyrinth",
          })
     Check(!MapIcons.TryClassify(subicon, out _, out _),

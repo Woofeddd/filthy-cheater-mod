@@ -129,6 +129,17 @@ internal static class MapIcons
     // this also stops unrelated future "OreType..." icons being painted as Delve objectives.
     private static readonly (string Id, MapIconKind Kind, string Label)[] ExactRules =
     [
+        // Area entrances/exits are navigation anchors, not league event labels. Keep them explicit so the
+        // league-family narrowing below does not swallow IncursionDoor*, LabyrinthDoor or ExpeditionCavernEntrance
+        // together with their old broad event prefix.
+        ("Entrance", MapIconKind.Exit, "区域入口"),
+        ("AncestralArenaEntrance", MapIconKind.Exit, "区域出口"),
+        ("AzmeriWoodsEntrance", MapIconKind.Exit, "区域出口"),
+        ("ExpeditionCavernEntrance", MapIconKind.Exit, "区域出口"),
+        ("IncursionDoorLocked", MapIconKind.Exit, "区域出口"),
+        ("IncursionDoorOpen", MapIconKind.Exit, "区域出口"),
+        ("LabyrinthDoor", MapIconKind.Exit, "区域出口"),
+        ("SynthesisFragmentEntrance", MapIconKind.Exit, "区域出口"),
         ("OreTypeVerisium", MapIconKind.MapOre, "矿藏"),
         ("OreTypePetrifiedWood", MapIconKind.MapOre, "矿藏"),
         ("OreTypeDemonCopper", MapIconKind.MapOre, "矿藏"),
