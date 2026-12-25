@@ -2104,6 +2104,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 // display name only for that named exit so normal entrances keep their Exit/区域入口 label.
                 // The HarvestPortal row is also used by both ends of the portal pair: the return side's native
                 // name is the destination map and must not consume the single Harvest event slot before the grove.
+                label = MapIcons.LabelForIcon(icon.IconId, kind, label, NativeDisplayName(icon.EntityId));
                 if (kind == MapIconKind.Harvest && IsReturnHarvestPortal(icon))
                 {
                     kind = MapIconKind.Exit;
@@ -2501,7 +2502,8 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                     string specific = ResolveDisplayName(icon.EntityId, label);
                     if (!string.Equals(specific, label, StringComparison.Ordinal)) return specific;
                 }
-                return label;
+                return MapIcons.LabelForIcon(icon.IconId, iconKind, label, NativeDisplayName(icon.EntityId));
+
             }
             return ResolveDisplayName(icon.EntityId, fallback);
         }

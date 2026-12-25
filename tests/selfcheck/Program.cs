@@ -28,6 +28,17 @@ Check(MapIcons.IsReturnHarvestPortal("HarvestPortal", "圆形秘窖[飞天怪](S
     && !MapIcons.IsReturnHarvestPortal("Entrance", "圆形秘窖[飞天怪](Silo)")
     && !MapIcons.IsReturnHarvestPortal("HarvestPortal", ""),
     "the HarvestPortal return side is demoted instead of stealing the single Harvest slot");
+Check(MapIcons.IsAscendancyTrialPortal("EntrancePortal", "升华试炼")
+    && MapIcons.IsAscendancyTrialPortal("EntrancePortal", "Trial of Ascendancy")
+    && !MapIcons.IsAscendancyTrialPortal("EntrancePortal", "区域出口")
+    && !MapIcons.IsAscendancyTrialPortal("Entrance", "升华试炼")
+    && !MapIcons.IsAscendancyTrialPortal("LabyrinthDoor", "升华试炼"),
+    "only the named Ascendancy Trial entrance portal is recognized");
+Check(MapIcons.LabelForIcon("EntrancePortal", MapIconKind.Exit, "区域出口", "升华试炼(Trial of Ascendancy)") == "升华试炼"
+    && MapIcons.LabelForIcon("EntrancePortal", MapIconKind.Exit, "区域出口", "圆形秘窖(Silo)") == "区域出口"
+    && MapIcons.LabelForIcon("LabyrinthDoor", MapIconKind.Exit, "区域出口", "升华试炼") == "区域出口"
+    && MapIcons.LabelForIcon("HarvestPortal", MapIconKind.Harvest, "古灵庄园", "升华试炼") == "古灵庄园",
+    "only the Exit EntrancePortal with the trial name is relabelled 升华试炼");
 foreach (string subicon in new[]
          {
              "HarvestCollectorBlue", "HarvestCondenserNeutral", "HarvestDisperserPurple",

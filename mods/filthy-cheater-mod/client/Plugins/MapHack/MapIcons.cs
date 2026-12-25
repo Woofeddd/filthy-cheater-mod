@@ -305,6 +305,20 @@ internal static class MapIcons
         && !string.IsNullOrEmpty(nativeDisplayName)
         && !IsHarvestGroveDisplayName(nativeDisplayName);
 
+    /// <summary>
+    /// LabyrinthTrialPortal.ot (the map-side Ascendancy Trial gate) uses MinimapIcons row 28, EntrancePortal.
+    /// Only that named gate gets the trial label; ordinary EntrancePortal/area exits stay Exit/区域出口.
+    /// </summary>
+    public static bool IsAscendancyTrialPortal(string iconId, string? nativeDisplayName) =>
+        iconId.Equals("EntrancePortal", StringComparison.OrdinalIgnoreCase)
+        && !string.IsNullOrEmpty(nativeDisplayName)
+        && (nativeDisplayName.Contains("升华试炼", StringComparison.Ordinal)
+            || nativeDisplayName.Contains("Trial of Ascendancy", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Applies the display-name context to the reviewed icon label without widening its icon kind.</summary>
+    public static string LabelForIcon(string iconId, MapIconKind kind, string label, string? nativeDisplayName) =>
+        kind == MapIconKind.Exit && IsAscendancyTrialPortal(iconId, nativeDisplayName) ? "升华试炼" : label;
+
     public static bool TryClassify(string iconId, out MapIconKind kind, out string label)
     {
         // "Some monster is here" markers are shared by many mechanics (BlightMonster is also baked into every
