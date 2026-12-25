@@ -1955,6 +1955,12 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 if (icon.EntityId != 0) _revealedIconIds.Add(icon.EntityId);
                 if (!TryClassifyMinimapIcon(icon.IconId, out MapTargetKind kind, out string fallbackLabel)) continue;
                 bool hasIconKind = MapIcons.TryClassify(icon.IconId, out MapIconKind iconKind, out _);
+                // LocalExile has no object_types row for HarvestPortalToggleableReverse, so the server creates the
+                // portal as a plain AreaTransition with the generic "Entrance" icon. Its native display name is
+                // still 古灵庄园/Sacred Grove; promote only that named exit to Harvest instead of relabelling every
+                // ordinary entrance or weakening the exact event-anchor whitelist.
+                bool isHarvestEntrance = hasIconKind && iconKind == MapIconKind.Exit && IsHarvestGroveExit(icon);
+                if (isHarvestEntrance) iconKind = MapIconKind.Harvest;
                 if (hasIconKind && IsFinishedIcon(icon, iconKind)) continue;
                 if ((targetMask & (1 << (int)kind)) == 0) continue;
                 // Several native anchor rows can describe the same league encounter. Take only the first still-live
@@ -1971,7 +1977,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                     gy = wy / MapHackPath.GridToWorld;
                 }
                 float wz = SampleHeight(gx, gy, playerWz);
-                string label = ResolveMinimapIconLabel(icon, kind, fallbackLabel);
+                string label = isHarvestEntrance ? "古灵庄园" : ResolveMinimapIconLabel(icon, kind, fallbackLabel);
                 AddTargetDeduped(found, new MapTarget(kind, label, gx, gy, wx, wy, wz,
                     icon.EntityId, hasIconKind ? iconKind : null));
             }
@@ -2087,6 +2093,13 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 MinimapIconInfo icon = icons[i];
                 if (!MapIcons.ShouldDraw(icon, includeHidden, _revealedIconIds)) continue;
                 if (!MapIcons.TryClassify(icon.IconId, out MapIconKind kind, out string label)) continue;
+                // Harvest's portal is a plain AreaTransition ("Entrance") in this server build. Use its native
+                // display name only for that named exit so normal entrances keep their Exit/区域入口 label.
+                if (kind == MapIconKind.Exit && IsHarvestGroveExit(icon))
+                {
+                    kind = MapIconKind.Harvest;
+                    label = "古灵庄园";
+                }
                 if (IsFinishedIcon(icon, kind)) continue;
                 if ((mask & (1u << (int)kind)) == 0) continue;
                 if (!MapIcons.TryTakeEventSlot(ref seenEventKinds, kind)) continue;
@@ -2438,6 +2451,12 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         // The same native icon feeds both the icon layer and the trace-target layer. Use the reviewed map-icon
         // name for every non-boss target so a target cannot show a second, unrelated native name for that marker.
         // Boss targets keep their proper display names. A strongbox keeps the specific "XX的保险箱" name.
+        private bool IsHarvestGroveExit(in MinimapIconInfo icon)
+        {
+            if (icon.EntityId == 0) return false;
+            return MapIcons.IsHarvestGroveDisplayName(ResolveDisplayName(icon.EntityId, string.Empty));
+        }
+
         private string ResolveMinimapIconLabel(in MinimapIconInfo icon, MapTargetKind kind, string fallback)
         {
             if (kind != MapTargetKind.Boss

@@ -287,6 +287,15 @@ internal static class MapIcons
         || iconId.Equals("SumgglersCache", StringComparison.OrdinalIgnoreCase)
         || iconId.Equals("SmugglersCache", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// LocalExile creates the Harvest portal as a plain AreaTransition (generic Entrance icon). Only a generic exit
+    /// with this native display name is the Sacred Grove portal; ordinary entrances keep Exit/区域入口.
+    /// </summary>
+    public static bool IsHarvestGroveDisplayName(string? name) =>
+        !string.IsNullOrEmpty(name)
+        && (name.Contains("古灵庄园", StringComparison.Ordinal)
+            || name.Contains("Sacred Grove", StringComparison.OrdinalIgnoreCase));
+
     public static bool TryClassify(string iconId, out MapIconKind kind, out string label)
     {
         // "Some monster is here" markers are shared by many mechanics (BlightMonster is also baked into every

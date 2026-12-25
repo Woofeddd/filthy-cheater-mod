@@ -17,6 +17,12 @@ Check(MapIcons.TryClassify("HarvestPortal", out var harvestPortalKind, out var h
     && MapIcons.TryClassify("HarvestOshabiBoss", out var harvestBossKind, out var harvestBossLabel)
     && harvestBossKind == MapIconKind.Harvest && harvestBossLabel == "古灵庄园",
     "an unfinished Sacred Grove portal and its boss are Harvest 古灵庄园 anchors");
+Check(MapIcons.IsHarvestGroveDisplayName("古灵庄园(The Sacred Grove)")
+    && MapIcons.IsHarvestGroveDisplayName("古灵庄园")
+    && MapIcons.IsHarvestGroveDisplayName("The Sacred Grove")
+    && !MapIcons.IsHarvestGroveDisplayName("区域入口")
+    && !MapIcons.IsHarvestGroveDisplayName("石塔入口"),
+    "only the generic AreaTransition named Sacred Grove is promoted to the Harvest label");
 foreach (string subicon in new[]
          {
              "HarvestCollectorBlue", "HarvestCondenserNeutral", "HarvestDisperserPurple",
