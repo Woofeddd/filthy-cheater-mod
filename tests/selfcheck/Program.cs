@@ -23,6 +23,11 @@ Check(MapIcons.IsHarvestGroveDisplayName("古灵庄园(The Sacred Grove)")
     && !MapIcons.IsHarvestGroveDisplayName("区域入口")
     && !MapIcons.IsHarvestGroveDisplayName("石塔入口"),
     "only the generic AreaTransition named Sacred Grove is promoted to the Harvest label");
+Check(MapIcons.IsReturnHarvestPortal("HarvestPortal", "圆形秘窖[飞天怪](Silo)")
+    && !MapIcons.IsReturnHarvestPortal("HarvestPortal", "古灵庄园(The Sacred Grove)")
+    && !MapIcons.IsReturnHarvestPortal("Entrance", "圆形秘窖[飞天怪](Silo)")
+    && !MapIcons.IsReturnHarvestPortal("HarvestPortal", ""),
+    "the HarvestPortal return side is demoted instead of stealing the single Harvest slot");
 foreach (string subicon in new[]
          {
              "HarvestCollectorBlue", "HarvestCondenserNeutral", "HarvestDisperserPurple",

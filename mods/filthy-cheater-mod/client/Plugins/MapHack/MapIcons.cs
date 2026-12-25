@@ -296,6 +296,15 @@ internal static class MapIcons
         && (name.Contains("古灵庄园", StringComparison.Ordinal)
             || name.Contains("Sacred Grove", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// HarvestPortal is shared by the map-side grove entrance and the grove-side return portal. Only the former
+    /// has the grove display name; the return side is an ordinary exit and must not claim the Harvest event slot.
+    /// </summary>
+    public static bool IsReturnHarvestPortal(string iconId, string? nativeDisplayName) =>
+        iconId.Equals("HarvestPortal", StringComparison.OrdinalIgnoreCase)
+        && !string.IsNullOrEmpty(nativeDisplayName)
+        && !IsHarvestGroveDisplayName(nativeDisplayName);
+
     public static bool TryClassify(string iconId, out MapIconKind kind, out string label)
     {
         // "Some monster is here" markers are shared by many mechanics (BlightMonster is also baked into every
