@@ -306,6 +306,19 @@ internal static class MapIcons
         && !IsHarvestGroveDisplayName(nativeDisplayName);
 
     /// <summary>
+    /// Visible Harvest extractors are the native in-progress signal for a grove; they call HideMinimapIcon when
+    /// their crop is done or withered. The SoulTree/Oshabi boss anchors cover the Grove boss area. The portal,
+    /// horticrafting station, tanks and poles stay visible after completion and must not keep the event label alive.
+    /// </summary>
+    public static bool IsHarvestActivityIcon(string? iconId, bool isHidden)
+    {
+        if (isHidden || string.IsNullOrEmpty(iconId)) return false;
+        return iconId.StartsWith("HarvestCollector", StringComparison.OrdinalIgnoreCase)
+            || iconId.Equals("HarvestPlantBoosterBlue", StringComparison.OrdinalIgnoreCase)
+            || iconId.Equals("HarvestOshabiBoss", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// LabyrinthTrialPortal.ot (the map-side Ascendancy Trial gate) uses MinimapIcons row 28, EntrancePortal.
     /// Only that named gate gets the trial label; ordinary EntrancePortal/area exits stay Exit/区域出口.
     /// </summary>

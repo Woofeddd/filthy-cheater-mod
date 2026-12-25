@@ -1944,6 +1944,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
 
             // 1. Minimap icons (covers waypoints, checkpoints, exits, objectives, bosses across the area).
             IReadOnlyList<MinimapIconInfo> icons = GetMinimapIconsCached();
+            bool hasHarvestActivity = HasVisibleHarvestActivity(icons);
             uint seenEventKinds = 0;
             for (int i = 0; i < icons.Count; i++)
             {
@@ -1959,13 +1960,19 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 // portal as a plain AreaTransition with the generic "Entrance" icon. Its native display name is
                 // still 古灵庄园/Sacred Grove; promote only that named exit to Harvest instead of relabelling every
                 // ordinary entrance or weakening the exact event-anchor whitelist.
-                bool isHarvestEntrance = hasIconKind && iconKind == MapIconKind.Exit && IsHarvestGroveExit(icon);
+                bool isHarvestEntrance = hasHarvestActivity && hasIconKind && iconKind == MapIconKind.Exit && IsHarvestGroveExit(icon);
                 if (isHarvestEntrance) iconKind = MapIconKind.Harvest;
                 // HarvestPortal is used by both ends of the pair. The return portal's native display name is the
                 // destination map (not 古灵庄园); keep it an ordinary Exit so it cannot take the single Harvest slot
                 // first and leave the actual grove entrance unlabelled.
                 bool isReturnHarvestPortal = hasIconKind && iconKind == MapIconKind.Harvest && IsReturnHarvestPortal(icon);
-                if (isReturnHarvestPortal) iconKind = MapIconKind.Exit;
+                // Once every Extractor has hidden its icon (crop done/withered, or Oshabi defeated), the Grove is
+                // complete: the still-existing forward portal stops being a Harvest event anchor and becomes a
+                // normal exit. This keeps the completion label lifecycle intact without hiding the usable portal.
+                bool isCompletedHarvestPortal = hasIconKind && iconKind == MapIconKind.Harvest
+                    && !isReturnHarvestPortal && !hasHarvestActivity
+                    && icon.IconId.Equals("HarvestPortal", StringComparison.OrdinalIgnoreCase);
+                if (isReturnHarvestPortal || isCompletedHarvestPortal) iconKind = MapIconKind.Exit;
                 if (hasIconKind && IsFinishedIcon(icon, iconKind)) continue;
                 if ((targetMask & (1 << (int)kind)) == 0) continue;
                 // Several native anchor rows can describe the same league encounter. Take only the first still-live
@@ -1983,7 +1990,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 }
                 float wz = SampleHeight(gx, gy, playerWz);
                 string label = isHarvestEntrance ? "古灵庄园"
-                    : isReturnHarvestPortal ? "区域出口"
+                    : (isReturnHarvestPortal || isCompletedHarvestPortal) ? "区域出口"
                     : ResolveMinimapIconLabel(icon, kind, fallbackLabel);
                 AddTargetDeduped(found, new MapTarget(kind, label, gx, gy, wx, wy, wz,
                     icon.EntityId, hasIconKind ? iconKind : null));
@@ -2094,6 +2101,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         {
             var found = new List<MapIcon>(64);
             IReadOnlyList<MinimapIconInfo> icons = GetMinimapIconsCached();
+            bool hasHarvestActivity = HasVisibleHarvestActivity(icons);
             uint seenEventKinds = 0;
             for (int i = 0; i < icons.Count; i++)
             {
@@ -2110,7 +2118,13 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                     kind = MapIconKind.Exit;
                     label = "区域出口";
                 }
-                else if (kind == MapIconKind.Exit && IsHarvestGroveExit(icon))
+                else if (kind == MapIconKind.Harvest && !hasHarvestActivity
+                    && icon.IconId.Equals("HarvestPortal", StringComparison.OrdinalIgnoreCase))
+                {
+                    kind = MapIconKind.Exit;
+                    label = "区域出口";
+                }
+                else if (hasHarvestActivity && kind == MapIconKind.Exit && IsHarvestGroveExit(icon))
                 {
                     kind = MapIconKind.Harvest;
                     label = "古灵庄园";
@@ -2484,6 +2498,16 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private bool IsHarvestGroveExit(in MinimapIconInfo icon)
         {
             return icon.EntityId != 0 && MapIcons.IsHarvestGroveDisplayName(NativeDisplayName(icon.EntityId));
+        }
+
+        private static bool HasVisibleHarvestActivity(IReadOnlyList<MinimapIconInfo> icons)
+        {
+            for (int i = 0; i < icons.Count; i++)
+            {
+                MinimapIconInfo icon = icons[i];
+                if (MapIcons.IsHarvestActivityIcon(icon.IconId, icon.IsHidden)) return true;
+            }
+            return false;
         }
 
         private bool IsReturnHarvestPortal(in MinimapIconInfo icon)

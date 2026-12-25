@@ -28,6 +28,14 @@ Check(MapIcons.IsReturnHarvestPortal("HarvestPortal", "圆形秘窖[飞天怪](S
     && !MapIcons.IsReturnHarvestPortal("Entrance", "圆形秘窖[飞天怪](Silo)")
     && !MapIcons.IsReturnHarvestPortal("HarvestPortal", ""),
     "the HarvestPortal return side is demoted instead of stealing the single Harvest slot");
+Check(MapIcons.IsHarvestActivityIcon("HarvestCollectorBlue", isHidden: false)
+    && !MapIcons.IsHarvestActivityIcon("HarvestCollectorBlue", isHidden: true)
+    && MapIcons.IsHarvestActivityIcon("HarvestPlantBoosterBlue", isHidden: false)
+    && MapIcons.IsHarvestActivityIcon("HarvestOshabiBoss", isHidden: false)
+    && !MapIcons.IsHarvestActivityIcon("HarvestPortal", isHidden: false)
+    && !MapIcons.IsHarvestActivityIcon("HarvestHorticraftingStation", isHidden: false)
+    && !MapIcons.IsHarvestActivityIcon("HarvestSeedCache", isHidden: false),
+    "visible Harvest extractors/tree/boss signal an active grove; the portal and persistent station do not");
 Check(MapIcons.IsAscendancyTrialPortal("EntrancePortal", "升华试炼")
     && MapIcons.IsAscendancyTrialPortal("EntrancePortal", "Trial of Ascendancy")
     && !MapIcons.IsAscendancyTrialPortal("EntrancePortal", "区域出口")
