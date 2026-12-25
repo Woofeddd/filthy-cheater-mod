@@ -66,7 +66,7 @@ Check(MapIcons.IsCompletedEntityIcon(MapIconKind.Smuggler, true, true, true, isO
     "an opened Smuggler's Cache completes under Smuggler kind, not under Heist");
 Check(!MapIcons.TryClassify("PlayerArrow", out _, out _), "unknown icon is skipped");
 Check(MapIcons.TryClassify("BlightCore", out var blightCore, out var blightLabel)
-    && blightCore == MapIconKind.Blight && blightLabel == "凋落", "the Blight pump is the one event label");
+    && blightCore == MapIconKind.Blight && blightLabel == "菌潮", "the Blight pump is the one event label");
 foreach (string piece in new[]
          {
              "BlightPath", "BlightPathInactive", "BlightSpawner", "BlightMonster",
@@ -75,12 +75,17 @@ foreach (string piece in new[]
          })
 {
     Check(MapIcons.IsBlightSubIcon(piece) && !MapIcons.TryClassify(piece, out _, out _),
-        "Blight lane/portal/reward piece is not a second 凋落 map icon: " + piece);
+    "Blight lane/portal/reward piece is not a second 菌潮 map icon: " + piece);
 }
 Check(!MapIcons.IsBlightSubIcon("BlightCore") && !MapIcons.IsBlightSubIcon("Shrine"),
     "the pump anchor and unrelated icons are not suppressed as Blight pieces");
 Check(!MapIcons.IsBlightSubIcon("BlightBoss") && !MapIcons.TryClassify("BlightBoss", out _, out _),
-    "BlightBoss stays a Boss target, not a second 凋落 map icon");
+    "BlightBoss stays a Boss target, not a second 菌潮 map icon");
+Check(MapIcons.IsCompletedBlightTransition(true, 4)
+    && MapIcons.IsCompletedBlightTransition(true, 5)
+    && !MapIcons.IsCompletedBlightTransition(true, 3)
+    && !MapIcons.IsCompletedBlightTransition(false, 4),
+    "the Blight pump retires when its Transitionable state reaches victory/defeat 4");
 foreach (var (anchor, expectedKind, expectedLabel) in new (string, MapIconKind, string)[]
          {
              ("Entrance", MapIconKind.Exit, "区域入口"),

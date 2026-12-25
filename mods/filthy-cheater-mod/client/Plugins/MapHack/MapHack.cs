@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
@@ -98,7 +98,7 @@ internal sealed class MapHackSettings : ISettings
     {
         DisplayNames =
         [
-            "传送点", "检查点", "区域出口", "神龛", "保险箱", "精华", "裂隙", "深渊", "仪式", "先祖秘藏", "永恒军团", "凋落",
+            "传送点", "检查点", "区域出口", "神龛", "保险箱", "精华", "裂隙", "深渊", "仪式", "先祖秘藏", "永恒军团", "菌潮",
             "古灵庄园", "惊悸迷雾", "最后通牒", "夺宝奇兵", "不朽辛迪加", "穿越", "地心探索", "祭坛", "走私者秘藏", "试炼", "开关", "任务", "矿藏",
         ],
     };
@@ -2683,7 +2683,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             if (iconId.Contains("Harvest", StringComparison.OrdinalIgnoreCase)) return "庄园";
             if (iconId.Contains("Expedition", StringComparison.OrdinalIgnoreCase)) return "先祖秘藏";
             if (iconId.Contains("Legion", StringComparison.OrdinalIgnoreCase)) return "永恒军团";
-            if (iconId.Contains("Blight", StringComparison.OrdinalIgnoreCase)) return "凋落";
+            if (iconId.Contains("Blight", StringComparison.OrdinalIgnoreCase)) return "菌潮";
             if (iconId.Contains("Ultimatum", StringComparison.OrdinalIgnoreCase)) return "最后通牒";
             if (MapIcons.IsSmugglersCacheIcon(iconId)
                 || iconId.Contains("Smuggler", StringComparison.OrdinalIgnoreCase)

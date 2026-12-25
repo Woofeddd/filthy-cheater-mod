@@ -105,7 +105,7 @@ internal static class MapIcons
         ("Stairs", MapIconKind.Exit, "楼梯"),
         ("Shrine", MapIconKind.Shrine, "神龛"),
         ("Strongbox", MapIconKind.Strongbox, "保险箱"),
-        ("Blight", MapIconKind.Blight, "凋落"),
+        ("Blight", MapIconKind.Blight, "菌潮"),
         ("Heist", MapIconKind.Heist, "夺宝奇兵"),
         ("Altar", MapIconKind.Altar, "祭坛"),
         ("Smuggler", MapIconKind.Smuggler, "走私者秘藏"),
@@ -121,7 +121,7 @@ internal static class MapIcons
     /// <summary>Localized captions shown for each kind, in MapIconKind order; KindKeys stay the persisted setting values.</summary>
     public static readonly string[] KindLabels =
     [
-        "传送点", "检查点", "区域出口", "神龛", "保险箱", "精华", "裂隙", "深渊", "仪式", "先祖秘藏", "永恒军团", "凋落",
+        "传送点", "检查点", "区域出口", "神龛", "保险箱", "精华", "裂隙", "深渊", "仪式", "先祖秘藏", "永恒军团", "菌潮",
         "庄园", "惊悸迷雾", "最后通牒", "夺宝奇兵", "不朽辛迪加", "穿越", "地心探索", "祭坛", "走私者秘藏", "试炼", "开关", "任务",
         "矿藏",
     ];
@@ -253,10 +253,17 @@ internal static class MapIcons
     /// the game hides again is finished for every kind. The per-kind entity rules only add fallbacks for icons the
     /// game leaves visible (Shrine / Delve / MapOre) or whose marker entity is gone/dead.
     /// </summary>
+    /// <summary>The Blight pump reaches Transitionable 4 on victory or defeat and hides its icon then.</summary>
+    public static bool IsCompletedBlightTransition(bool hasTransitionable, int transitionableState) =>
+        hasTransitionable && transitionableState >= 4;
+
     public static bool IsFinished(in MinimapIconInfo icon, MapIconKind kind, WorldEntitySnapshot? entity, bool revealed)
     {
         if (icon.IsHidden && revealed) return true;
         if (entity is not { } e) return false;
+        // The Blight pump's Transitionable state becomes 4 on victory or defeat; the core icon is hidden then,
+        // and this keeps it retired even when a fresh client session has not remembered the reveal yet.
+        if (kind == MapIconKind.Blight && IsCompletedBlightTransition(e.HasTransitionable, e.TransitionableState)) return true;
         bool opened = (e.Kind & WorldEntityKind.Opened) != 0;
         if (IsCompletedEntityIcon(kind, true, e.IsAlive, e.IsTargetable, opened)) return true;
         return e.IsMonster && (!e.IsAlive || e.Hp <= 0);
@@ -336,7 +343,7 @@ internal static class MapIcons
     {
         // "Some monster is here" markers are shared by many mechanics (BlightMonster is also baked into every
         // Breach Hive Hiveborn) and are not league objectives. Drawing them as Blight used to cover a Hive with
-        // "凋落" labels; targets already skip any icon id containing "Monster" for the same reason.
+        // "菌潮" labels; targets already skip any icon id containing "Monster" for the same reason.
         if (iconId.Contains("Monster", StringComparison.OrdinalIgnoreCase))
         {
             kind = default;
@@ -353,7 +360,7 @@ internal static class MapIcons
             return false;
         }
         // The map-icon layer must not repeat the label for every Blight lane/reward marker. BlightBoss remains
-        // a Boss target (handled by TryClassifyMinimapIcon) rather than a second "凋落" map icon.
+        // a Boss target (handled by TryClassifyMinimapIcon) rather than a second "菌潮" map icon.
         if (IsBlightSubIcon(iconId) || iconId.Equals("BlightBoss", StringComparison.OrdinalIgnoreCase))
         {
             kind = default;

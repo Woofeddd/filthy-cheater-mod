@@ -1,4 +1,4 @@
-using LocalExile.Client.Sdk.Engine;
+﻿using LocalExile.Client.Sdk.Engine;
 
 namespace FilthyCheater.Client;
 
@@ -75,7 +75,7 @@ internal sealed class PreloadAlert : BaseSettingsPlugin<PreloadAlertSettings>
         Metadata/MiscellaneousObjects/MercenaryMarker;佣兵;C8A06E
         Metadata/Terrain/Leagues/Legion/Objects/LegionInitiator;永恒军团;DCDCFF
         Metadata/Terrain/Leagues/Ritual/RitualRuneObject;仪式;FF4646
-        Metadata/Terrain/Leagues/Blight/Objects/BlightPump;凋落;BEE63C
+        Metadata/Terrain/Leagues/Blight/Objects/BlightPump;菌潮;BEE63C
         """;
 
     Dictionary<string, (string Text, uint? Color)> _config = [];
