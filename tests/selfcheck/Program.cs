@@ -1,8 +1,17 @@
 using System.Text.Json;
 using FilthyCheater.Client;
+using FilthyCheater.Core;
+using LocalExile.Client.Sdk.Engine;
 
 static void Check(bool ok, string what) { if (!ok) throw new Exception("FAILED: " + what); Console.WriteLine("ok   " + what); }
 static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement;
+static MinimapIconInfo TestIcon(string iconId, bool hidden = false, uint entityId = 101) =>
+    new(entityId, iconId, 0f, 0f, 0, 0, 0, 0, hidden, false);
+static WorldEntitySnapshot TestEntity(uint entityId, WorldEntityKind kind, int hp = 100) =>
+    new(entityId, 0, kind, "Metadata/Test", 0, 0, default, hp, Math.Max(hp, 100));
+static WorldEntityExtraInfo TestExtra(uint entityId, bool hasTransitionable = false, byte transitionableState = 0,
+    string displayName = "") =>
+    new(entityId, 0, 0f, 0f, 0f, 0f, 0, hasTransitionable, transitionableState, false, false, false, false, displayName);
 
 var pairs = AutoKeys.Pairs("T=blood_rage, R = steelskin;3").ToArray();
 Check(pairs.Length == 3 && pairs[0] == ("T", "blood_rage") && pairs[1] == ("R", "steelskin") && pairs[2] == ("3", ""), "rule pairs split by comma, space and semicolon");
@@ -86,6 +95,81 @@ Check(MapIcons.IsCompletedBlightTransition(true, 4)
     && !MapIcons.IsCompletedBlightTransition(true, 3)
     && !MapIcons.IsCompletedBlightTransition(false, 4),
     "the Blight pump retires when its Transitionable state reaches victory/defeat 4");
+
+// 2026-12-26 lifecycle regression matrix. These use the real record types and the same IsFinished /
+// ResolveHarvestAnchor methods MapHack calls. The old tests only proved helper booleans and missed two wiring bugs:
+// a completed Harvest anchor was intentionally relabelled Exit, and GetEntity's raw snapshot never carried the
+// enriched pump Transitionable fields (only GetEntityExtra does).
+var harvestPortalIcon = TestIcon("HarvestPortal", entityId: 101);
+var livePortal = TestEntity(101, WorldEntityKind.AreaTransition | WorldEntityKind.Targetable | WorldEntityKind.Alive);
+Check(MapIcons.ResolveHarvestAnchor("HarvestPortal", MapIconKind.Harvest, "古灵庄园(The Sacred Grove)", true) == MapIconKind.Harvest
+    && !MapIcons.IsFinished(harvestPortalIcon, MapIconKind.Harvest, livePortal, revealed: false, harvestActive: true),
+    "an active forward Harvest portal stays 古灵庄园");
+Check(MapIcons.ResolveHarvestAnchor("HarvestPortal", MapIconKind.Harvest, "古灵庄园(The Sacred Grove)", false) is null
+    && MapIcons.IsFinished(harvestPortalIcon, MapIconKind.Harvest, livePortal, revealed: false, harvestActive: false),
+    "a completed Harvest portal is omitted by the shared resolver and IsFinished, never demoted to Exit/区域出口");
+Check(MapIcons.ResolveHarvestAnchor("HarvestPortal", MapIconKind.Harvest, "圆形秘窖(Silo)", true) == MapIconKind.Exit
+    && MapIcons.ResolveHarvestAnchor("HarvestPortal", MapIconKind.Harvest, "圆形秘窖(Silo)", false) == MapIconKind.Exit
+    && !MapIcons.IsFinished(harvestPortalIcon, MapIconKind.Exit, livePortal, revealed: false, harvestActive: false),
+    "the grove-side return portal stays an ordinary Exit after completion");
+Check(MapIcons.ResolveHarvestAnchor("Entrance", MapIconKind.Exit, "古灵庄园(Sacred Grove)", true) == MapIconKind.Harvest
+    && MapIcons.ResolveHarvestAnchor("Entrance", MapIconKind.Exit, "古灵庄园(Sacred Grove)", false) is null
+    && MapIcons.ResolveHarvestAnchor("EntrancePortal", MapIconKind.Exit, "区域出口", false) == MapIconKind.Exit
+    && MapIcons.ResolveHarvestAnchor("AreaTransition", MapIconKind.Exit, "圆形秘窖(Silo)", false) == MapIconKind.Exit,
+    "generic named Grove Exit is promoted only while active; ordinary exits are never hidden");
+Check(!MapIcons.IsHarvestActivityIcon("HarvestHorticraftingStation", isHidden: false)
+    && !MapIcons.IsHarvestActivityIcon("HarvestPortal", isHidden: false)
+    && !MapIcons.IsFinished(harvestPortalIcon, MapIconKind.Harvest, livePortal, revealed: false, harvestActive: true),
+    "persistent garden objects or the portal alone cannot keep a finished Harvest label active");
+
+var essenceIcon = TestIcon("Essence", hidden: true, entityId: 202);
+var liveEssence = TestEntity(202, WorldEntityKind.Targetable | WorldEntityKind.Alive);
+var deadEssence = liveEssence with { Kind = WorldEntityKind.Targetable, Hp = 0 };
+Check(!liveEssence.IsMonster && liveEssence.IsAlive && liveEssence.Hp > 0
+    && !MapIcons.IsFinished(essenceIcon, MapIconKind.Essence, liveEssence, revealed: false),
+    "an alive non-monster Essence marker is not completed");
+Check(!deadEssence.IsMonster && !deadEssence.IsAlive && deadEssence.Hp <= 0
+    && MapIcons.IsFinished(essenceIcon, MapIconKind.Essence, deadEssence, revealed: false),
+    "a dead non-monster Essence marker is finished even hidden and not remembered as revealed");
+
+var blightIcon = TestIcon("BlightCore", entityId: 303);
+var rawPump = TestEntity(303, WorldEntityKind.Targetable | WorldEntityKind.Alive, hp: 40);
+Check(!rawPump.HasTransitionable && rawPump.TransitionableState == 0
+    && !MapIcons.IsFinished(blightIcon, MapIconKind.Blight, rawPump, revealed: false),
+    "a raw GetEntity Blight snapshot has default Transitionable fields and alone is not completed");
+var finishedPump = MapIcons.WithCompletionMetadata(rawPump, TestExtra(303, hasTransitionable: true, transitionableState: 4));
+Check(finishedPump.HasTransitionable && finishedPump.TransitionableState == 4
+    && MapIcons.IsFinished(blightIcon, MapIconKind.Blight, finishedPump, revealed: false),
+    "GetEntityExtra says pump Transitionable=4: finished even without reveal memory");
+var activePump = MapIcons.WithCompletionMetadata(rawPump, TestExtra(303, hasTransitionable: true, transitionableState: 3));
+Check(!MapIcons.IsFinished(blightIcon, MapIconKind.Blight, activePump, revealed: false), "Blight state 3 is still active");
+Check(!MapIcons.IsFinished(blightIcon, MapIconKind.Blight, MapIcons.WithCompletionMetadata(rawPump, null), revealed: false),
+    "missing extra metadata must not fabricate a completed Blight pump");
+Check(MapIcons.IsCompletedEntityIcon(MapIconKind.Shrine, true, true, false)
+    && MapIcons.IsCompletedEntityIcon(MapIconKind.Delve, true, true, false)
+    && MapIcons.IsCompletedEntityIcon(MapIconKind.MapOre, true, true, false)
+    && !MapIcons.IsCompletedEntityIcon(MapIconKind.Shrine, true, true, true)
+    && MapIcons.IsCompletedEntityIcon(MapIconKind.Syndicate, true, false, true)
+    && MapIcons.IsCompletedEntityIcon(MapIconKind.Smuggler, true, true, true, isOpened: true)
+    && MapIcons.IsCompletedEntityIcon(MapIconKind.Strongbox, true, true, true, isOpened: true)
+    && !MapIcons.IsCompletedEntityIcon(MapIconKind.Smuggler, true, true, true, isOpened: false)
+    && MapIcons.IsCompletedEntityIcon(MapIconKind.Essence, true, false, false)
+    && !MapIcons.IsCompletedEntityIcon(MapIconKind.Essence, true, true, true),
+    "previously fixed shrine/delve/ore/syndicate/chest/Essence completion rules remain intact");
+var liveMonster = TestEntity(505, WorldEntityKind.Monster | WorldEntityKind.Alive | WorldEntityKind.Targetable);
+var deadMonster = liveMonster with { Kind = WorldEntityKind.Monster | WorldEntityKind.Targetable, Hp = 0 };
+Check(!MapIcons.IsFinished(TestIcon("Breach", entityId: 505), MapIconKind.Breach, liveMonster, revealed: false)
+    && MapIcons.IsFinished(TestIcon("Breach", entityId: 505), MapIconKind.Breach, deadMonster, revealed: false),
+    "the generic dead-monster fallback still retires other event anchors and keeps live ones");
+foreach (MapIconKind kind in Enum.GetValues<MapIconKind>())
+{
+    var hiddenProbe = TestIcon("HiddenProbe", hidden: true, entityId: 606);
+    Check(MapIcons.IsFinished(hiddenProbe, kind, null, revealed: true),
+        "revealed-then-hidden is finished for every icon kind: " + kind);
+    if (kind != MapIconKind.Harvest)
+        Check(!MapIcons.IsFinished(hiddenProbe, kind, null, revealed: false),
+            "an unseen hidden icon stays eligible for HiddenIcons for: " + kind);
+}
 foreach (var (anchor, expectedKind, expectedLabel) in new (string, MapIconKind, string)[]
          {
              ("Entrance", MapIconKind.Exit, "区域入口"),
@@ -158,6 +242,38 @@ MapIcons.AddDeduped(list, new MapIcon(MapIconKind.Shrine, "Shrine", 10, 10, 0, 0
 MapIcons.AddDeduped(list, new MapIcon(MapIconKind.Shrine, "Shrine", 12, 11, 0, 0, 0));
 MapIcons.AddDeduped(list, new MapIcon(MapIconKind.Essence, "Essence", 12, 11, 0, 0, 0));
 Check(list.Count == 2, "same kind within 3 cells is one icon");
+// 2026-12-26: the settings-panel font default is 14 px while non-panel overlays keep 18 px. Exercise the real
+// ThemeEditor load/save path, not just constants. The checked-in user theme predates both fields, so missing keys
+// must fall back to the split defaults; explicit legacy FontSize choices still seed both sizes.
+string themeDir = Path.Combine(AppContext.BaseDirectory, "filthy-theme-default-check-" + Guid.NewGuid().ToString("N"));
+try
+{
+    // Create the parent config directory first: ThemeEditor.try Save logs an IO failure instead of throwing,
+    // so relying on Save to create both directory levels would make this test fail with a less useful error.
+    Directory.CreateDirectory(Path.Combine(themeDir, SettingsContainer.ThemesFolder));
+    var freshThemeSettings = new CoreSettings();
+    var freshTheme = new ThemeEditor(themeDir, freshThemeSettings);
+    string defaultThemeFile = Path.Combine(themeDir, SettingsContainer.ThemesFolder, "Default.hudtheme");
+    using (JsonDocument freshThemeJson = JsonDocument.Parse(File.ReadAllText(defaultThemeFile)))
+    {
+        Check(freshTheme.PanelFontSize == 14f && freshTheme.OverlayFontSize == 18f
+            && freshThemeJson.RootElement.GetProperty("PanelFontSize")[0].GetSingle() == 14f
+            && freshThemeJson.RootElement.GetProperty("OverlayFontSize")[0].GetSingle() == 18f,
+            "new theme: settings-panel font defaults to 14 px and non-panel overlay font stays 18 px");
+    }
+    File.WriteAllText(defaultThemeFile, """{"FontSize":[22]}""");
+    var legacyTheme = new ThemeEditor(themeDir, new CoreSettings());
+    Check(legacyTheme.PanelFontSize == 22f && legacyTheme.OverlayFontSize == 22f,
+        "an explicit valid legacy FontSize choice still seeds both sizes");
+    File.WriteAllText(defaultThemeFile, """{"FontSize":"bad"}""");
+    var invalidLegacyTheme = new ThemeEditor(themeDir, new CoreSettings());
+    Check(invalidLegacyTheme.PanelFontSize == 14f && invalidLegacyTheme.OverlayFontSize == 18f,
+        "invalid legacy font data falls back to panel 14 / overlay 18, not the old shared 18");
+}
+finally
+{
+    try { Directory.Delete(themeDir, recursive: true); } catch { }
+}
 if (args is ["maphack-icons"]) { Console.WriteLine("all ok"); return; }
 
 var map = new MapHackSettings();

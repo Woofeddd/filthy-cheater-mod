@@ -409,6 +409,10 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private HashSet<uint> _revealedIconIds = [];
         private long _lastIconRefreshMs;
         private long _lastIconLifecycleMs;
+        // Last heartbeat's Harvest activity. Its true->false edge (or the first no-Harvest sample after entering an
+        // area) is authoritative completion for the forward portal and forces both layers to refresh immediately,
+        // even if the individual collector ids were never observed non-hidden in this client session.
+        private bool _lastHarvestActivity = true;
         private readonly Dictionary<uint, string?> _strongboxCache = [];
         // Input size and final size of the most recent RefreshIcons pass (for the maphack_status latency context).
         private int _lastMinimapIconCount;
@@ -454,6 +458,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             _disposables.Add(_overlay.RegisterControlAction("filthy-cheater-mod", "maphack_status", HandleStatusAction));
             _disposables.Add(_overlay.RegisterControlAction("filthy-cheater-mod", "maphack_perf", HandlePerfAction));
             _disposables.Add(_overlay.RegisterControlAction("filthy-cheater-mod", "maphack_uidump", HandleUiDumpAction));
+            _disposables.Add(_overlay.RegisterControlAction("filthy-cheater-mod", "maphack_icondiag", HandleIconDiagAction));
             // Server-opened native windows (the Incursion temple plan is 0x7b kind 0x18) are not GamePanels; flag
             // the next render probe so the UI tree is only walked when the window set can actually have changed.
             _disposables.Add(_context.Game.PacketObserver.ObserveServerPackets(0x7b, OnNativeUiPacket));
@@ -913,7 +918,8 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             _strongboxCache.Clear();
             _atlasDetector.Forget();
             _lastIconRefreshMs = 0;
-                _lastIconLifecycleMs = 0;
+            _lastIconLifecycleMs = 0;
+            _lastHarvestActivity = true;
             _lastLootRefreshMs = 0;
             _lastPathPlayerGx = float.NaN;
             _lastPathPlayerGy = float.NaN;
@@ -1182,6 +1188,13 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                     else if (_revealedIconIds.Contains(life.EntityId)) visibilityChanged = true;
                 }
                 if (visibilityChanged) _lastIconRefreshMs = 0;
+                bool harvestActivity = HasVisibleHarvestActivity(live);
+                if (harvestActivity != _lastHarvestActivity)
+                {
+                    _lastHarvestActivity = harvestActivity;
+                    _lastIconRefreshMs = 0;
+                    _lastTargetRefreshMs = 0;
+                }
             }
             perfMark = MapHackPerf.Span(MapHackPerfSpan.Lifecycle, perfMark);
             if (needTargets && _targets.Length > 0 && now - _lastTargetLivenessMs >= TargetLivenessIntervalMs)
@@ -1990,24 +2003,28 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 if (icon.EntityId != 0) _revealedIconIds.Add(icon.EntityId);
                 if (!TryClassifyMinimapIcon(icon.IconId, out MapTargetKind kind, out string fallbackLabel)) continue;
                 bool hasIconKind = MapIcons.TryClassify(icon.IconId, out MapIconKind iconKind, out _);
-                // LocalExile has no object_types row for HarvestPortalToggleableReverse, so the server creates the
-                // portal as a plain AreaTransition with the generic "Entrance" icon. Its native display name is
-                // still 古灵庄园/Sacred Grove; promote only that named exit to Harvest instead of relabelling every
-                // ordinary entrance or weakening the exact event-anchor whitelist.
-                bool isHarvestEntrance = hasHarvestActivity && hasIconKind && iconKind == MapIconKind.Exit && IsHarvestGroveExit(icon);
-                if (isHarvestEntrance) iconKind = MapIconKind.Harvest;
-                // HarvestPortal is used by both ends of the pair. The return portal's native display name is the
-                // destination map (not 古灵庄园); keep it an ordinary Exit so it cannot take the single Harvest slot
-                // first and leave the actual grove entrance unlabelled.
-                bool isReturnHarvestPortal = hasIconKind && iconKind == MapIconKind.Harvest && IsReturnHarvestPortal(icon);
-                // Once every Extractor has hidden its icon (crop done/withered, or Oshabi defeated), the Grove is
-                // complete: the still-existing forward portal stops being a Harvest event anchor and becomes a
-                // normal exit. This keeps the completion label lifecycle intact without hiding the usable portal.
-                bool isCompletedHarvestPortal = hasIconKind && iconKind == MapIconKind.Harvest
-                    && !isReturnHarvestPortal && !hasHarvestActivity
-                    && icon.IconId.Equals("HarvestPortal", StringComparison.OrdinalIgnoreCase);
-                if (isReturnHarvestPortal || isCompletedHarvestPortal) iconKind = MapIconKind.Exit;
-                if (hasIconKind && IsFinishedIcon(icon, iconKind)) continue;
+                string nativeName = hasIconKind ? NativeDisplayName(icon.EntityId) : string.Empty;
+                // LocalExile creates the portal as a plain AreaTransition with a generic icon. Its native display
+                // name is still 古灵庄园/Sacred Grove. The shared resolver promotes a named Exit only while Harvest
+                // is active; with no activity it returns null for BOTH shapes of forward anchor. That omission is
+                // the fix: a completed label must disappear, not be demoted to Exit/区域出口. HarvestPortal is
+                // shared by both ends of the pair; the resolver keeps the return portal (native name is the
+                // destination map) an ordinary Exit so it remains usable and cannot take the Harvest event slot.
+                bool isHarvestEntrance = false;
+                if (hasIconKind)
+                {
+                    MapIconKind rawIconKind = iconKind;
+                    MapIconKind? resolvedKind = MapIcons.ResolveHarvestAnchor(icon.IconId, rawIconKind, nativeName,
+                        hasHarvestActivity);
+                    if (resolvedKind is null) continue;
+                    iconKind = resolvedKind.Value;
+                    isHarvestEntrance = rawIconKind == MapIconKind.Exit && iconKind == MapIconKind.Harvest;
+                }
+                bool isReturnHarvestPortal = hasIconKind
+                    && MapIcons.IsReturnHarvestPortal(icon.IconId, nativeName);
+                // Single shared completion decision for both layers. A finished Harvest anchor is omitted here;
+                // it is never rewritten to Exit/区域出口 to keep it visible.
+                if (hasIconKind && IsFinishedIcon(icon, iconKind, hasHarvestActivity)) continue;
                 if ((targetMask & (1 << (int)kind)) == 0) continue;
                 // Several native anchor rows can describe the same league encounter. Take only the first still-live
                 // representative for that kind in this pass so a distant portal/boss cannot add a second target.
@@ -2024,7 +2041,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 }
                 float wz = SampleHeight(gx, gy, playerWz);
                 string label = isHarvestEntrance ? "古灵庄园"
-                    : (isReturnHarvestPortal || isCompletedHarvestPortal) ? "区域出口"
+                    : isReturnHarvestPortal ? "区域出口"
                     : ResolveMinimapIconLabel(icon, kind, fallbackLabel);
                 AddTargetDeduped(found, new MapTarget(kind, label, gx, gy, wx, wy, wz,
                     icon.EntityId, hasIconKind ? iconKind : null));
@@ -2040,6 +2057,11 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 {
                     WorldEntitySnapshot tr = transitions[i];
                     if (tr.MetadataPath.Contains("TownPortal", StringComparison.OrdinalIgnoreCase)) continue;
+                    // The forward Sacred Grove portal is also returned by GetEntities(AreaTransition). After the
+                    // Harvest activity is over, suppress that world-transition copy too; otherwise the target layer
+                    // recreates the very label the icon layer just retired (as 区域出口 due to its fallback name).
+                    // A genuine exit / the grove-side return portal has another native name and is untouched.
+                    if (!hasHarvestActivity && MapIcons.IsHarvestGroveDisplayName(NativeDisplayName(tr.EntityId))) continue;
                     float gx = tr.GridX;
                     float gy = tr.GridY;
                     float wx = tr.Position.X != 0f ? tr.Position.X : gx * MapHackPath.GridToWorld;
@@ -2147,24 +2169,19 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 // display name only for that named exit so normal entrances keep their Exit/区域入口 label.
                 // The HarvestPortal row is also used by both ends of the portal pair: the return side's native
                 // name is the destination map and must not consume the single Harvest event slot before the grove.
-                label = MapIcons.LabelForIcon(icon.IconId, kind, label, NativeDisplayName(icon.EntityId));
-                if (kind == MapIconKind.Harvest && IsReturnHarvestPortal(icon))
-                {
-                    kind = MapIconKind.Exit;
-                    label = "区域出口";
-                }
-                else if (kind == MapIconKind.Harvest && !hasHarvestActivity
-                    && icon.IconId.Equals("HarvestPortal", StringComparison.OrdinalIgnoreCase))
-                {
-                    kind = MapIconKind.Exit;
-                    label = "区域出口";
-                }
-                else if (hasHarvestActivity && kind == MapIconKind.Exit && IsHarvestGroveExit(icon))
-                {
-                    kind = MapIconKind.Harvest;
-                    label = "古灵庄园";
-                }
-                if (IsFinishedIcon(icon, kind)) continue;
+                string nativeName = NativeDisplayName(icon.EntityId);
+                MapIconKind rawKind = kind;
+                label = MapIcons.LabelForIcon(icon.IconId, rawKind, label, nativeName);
+                // Same pure Harvest-anchor resolver as the target layer: active forward anchors are Harvest;
+                // finished forward anchors return null and are omitted (never renamed); only the grove-side return
+                // portal becomes an ordinary Exit. The alternate generic Entrance named Sacred Grove is covered.
+                MapIconKind? resolvedKind = MapIcons.ResolveHarvestAnchor(icon.IconId, rawKind, nativeName,
+                    hasHarvestActivity);
+                if (resolvedKind is null) continue;
+                kind = resolvedKind.Value;
+                if (kind == MapIconKind.Exit && rawKind == MapIconKind.Harvest) label = "区域出口";
+                else if (kind == MapIconKind.Harvest && rawKind == MapIconKind.Exit) label = "古灵庄园";
+                if (IsFinishedIcon(icon, kind, hasHarvestActivity)) continue;
                 if ((mask & (1u << (int)kind)) == 0) continue;
                 if (!MapIcons.TryTakeEventSlot(ref seenEventKinds, kind)) continue;
                 if (kind == MapIconKind.Strongbox)
@@ -2232,12 +2249,20 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             _icons = [.. found];
         }
 
-        private bool IsFinishedIcon(in MinimapIconInfo icon, MapIconKind kind)
+        private bool IsFinishedIcon(in MinimapIconInfo icon, MapIconKind kind, bool harvestActivity = true)
         {
             long entityTs = Stopwatch.GetTimestamp();
             WorldEntitySnapshot? entity = _context.Game.World.GetEntity(icon.EntityId);
+            // World.GetEntity returns a raw bridge snapshot whose Transitionable values are still defaults. The
+            // enrichment WorldService applies to some queries lives in GetEntityExtra; merge it before completion.
+            // Calling GetEntity alone made the Blight "state >= 4" rule permanently false in real gameplay.
+            if (entity is not null && kind == MapIconKind.Blight)
+            {
+                WorldEntityExtraInfo? extra = _context.Game.World.GetEntityExtra(icon.EntityId);
+                entity = MapIcons.WithCompletionMetadata(entity, extra);
+            }
             MapHackPerf.Record(MapHackPerfStage.IconEntityLookup, entityTs);
-            return MapIcons.IsFinished(icon, kind, entity, _revealedIconIds.Contains(icon.EntityId));
+            return MapIcons.IsFinished(icon, kind, entity, _revealedIconIds.Contains(icon.EntityId), harvestActivity);
         }
 
         // The named "XX的保险箱" label comes from the chest while the generic icon can arrive separately. When both
@@ -2297,10 +2322,14 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         {
             MapTarget[] targets = _targets;
             if (targets.Length == 0) return false;
+            // Only the fresh shared snapshot can say whether Harvest still has a visible activity anchor. With no
+            // fresh snapshot, keep the default (active/unknown) and let RefreshTargets decide on its next run.
+            IReadOnlyList<MinimapIconInfo>? activitySnapshot = IsMinimapIconCacheFresh() ? _minimapIconsCache : null;
+            bool harvestActivity = activitySnapshot is null || HasVisibleHarvestActivity(activitySnapshot);
             int kept = 0;
             for (int i = 0; i < targets.Length; i++)
             {
-                if (IsFinishedTarget(targets[i])) continue;
+                if (IsFinishedTarget(targets[i], harvestActivity)) continue;
                 if (kept != i) targets[kept] = targets[i];
                 kept++;
             }
@@ -2318,7 +2347,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             return true;
         }
 
-        private bool IsFinishedTarget(in MapTarget target)
+        private bool IsFinishedTarget(in MapTarget target, bool harvestActivity = true)
         {
             if (target.EntityId == 0 || target.Kind is not (MapTargetKind.Objective or MapTargetKind.Boss)) return false;
             WorldEntitySnapshot? now = _context.Game.World.GetEntity(target.EntityId);
@@ -2330,11 +2359,17 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             if (now is null) return true; // the event entity was removed: its icon/tag is stale
             if (target.IconKind is { } kind)
             {
-                // The same completion decision as the map-icon layer. A revealed icon the game hides (Essence,
-                // Breach, ...), an opened chest, an exhausted interaction or a dead monster all end here.
+                // The same completion decision as the map-icon layer. Enrich the raw GetEntity snapshot for Blight
+                // from GetEntityExtra before looking at Transitionable; otherwise its terminal state always reads 0.
+                if (kind == MapIconKind.Blight)
+                    now = MapIcons.WithCompletionMetadata(now, _context.Game.World.GetEntityExtra(target.EntityId));
+                // A revealed icon the game hides (Breach, ...), an opened chest, an exhausted interaction, a dead
+                // Essence marker/monster, an inactive Harvest anchor or a terminal Blight pump all end here.
                 if (IsTargetIconGoneOrHidden(target.EntityId)) return true;
                 if (TryGetCachedIcon(target.EntityId, out MinimapIconInfo? current) && current is not null)
-                    return MapIcons.IsFinished(current, kind, now, _revealedIconIds.Contains(target.EntityId));
+                    return MapIcons.IsFinished(current, kind, now, _revealedIconIds.Contains(target.EntityId), harvestActivity);
+                if (kind == MapIconKind.Blight
+                    && MapIcons.IsCompletedBlightTransition(now.HasTransitionable, now.TransitionableState)) return true;
                 bool opened = (now.Kind & WorldEntityKind.Opened) != 0;
                 if (MapIcons.IsCompletedEntityIcon(kind, true, now.IsAlive, now.IsTargetable, opened)) return true;
                 return now.IsMonster && (!now.IsAlive || now.Hp <= 0);
@@ -3015,6 +3050,121 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             }
             w.WriteEndArray();
             w.WriteNumber("walkMs", Math.Round(Stopwatch.GetElapsedTime(started).TotalMilliseconds, 3));
+        }
+
+        // Read-only on-demand diagnosis for the map-label lifecycle. It reports both the raw GetEntity snapshot
+        // and the extra metadata that completion logic must merge, so a field extraction bug cannot hide behind a
+        // pure helper unit test (the original Blight failure read raw HasTransitionable=false forever).
+        private string HandleIconDiagAction(string? _)
+        {
+            IReadOnlyList<MinimapIconInfo> all = _context.Game.Terrain.GetMinimapIcons();
+            bool harvestActivity = HasVisibleHarvestActivity(all);
+            HashSet<uint> revealed = _revealedIconIds;
+            MapIcon[] drawn = _icons;
+            MapTarget[] targets = _targets;
+            using var ms = new MemoryStream(65536);
+            using (var w = new Utf8JsonWriter(ms))
+            {
+                w.WriteStartObject();
+                w.WriteBoolean("ok", true);
+                w.WriteString("areaId", _areaId);
+                w.WriteNumber("tileHash", _areaTileHash);
+                w.WriteBoolean("harvestActivity", harvestActivity);
+                w.WriteNumber("iconCount", all.Count);
+                w.WriteNumber("revealedCount", revealed.Count);
+                w.WriteNumber("drawnIconCount", drawn.Length);
+                w.WriteStartArray("icons");
+                for (int i = 0; i < all.Count; i++)
+                {
+                    MinimapIconInfo icon = all[i];
+                    WorldEntitySnapshot? entity = null;
+                    WorldEntityExtraInfo? extra = null;
+                    string readError = string.Empty;
+                    try { entity = icon.EntityId == 0 ? null : _context.Game.World.GetEntity(icon.EntityId); }
+                    catch (Exception readSnapshotEx) { readError = readSnapshotEx.GetType().Name; }
+                    try { extra = icon.EntityId == 0 ? null : _context.Game.World.GetEntityExtra(icon.EntityId); }
+                    catch (Exception readExtraEx) { readError = readError.Length == 0 ? readExtraEx.GetType().Name : readError + "+" + readExtraEx.GetType().Name; }
+                    bool classified = MapIcons.TryClassify(icon.IconId, out MapIconKind kind, out string label);
+                    bool mark = revealed.Contains(icon.EntityId);
+                    WorldEntitySnapshot? enriched = entity is null ? null : MapIcons.WithCompletionMetadata(entity, extra);
+                    w.WriteStartObject();
+                    w.WriteNumber("entityId", icon.EntityId);
+                    w.WriteString("iconId", icon.IconId);
+                    w.WriteBoolean("isHidden", icon.IsHidden);
+                    w.WriteBoolean("hasVisibilityOverride", icon.HasVisibilityOverride);
+                    w.WriteBoolean("revealed", mark);
+                    w.WriteNumber("gridX", icon.GridX);
+                    w.WriteNumber("gridY", icon.GridY);
+                    w.WriteNumber("worldX", Math.Round(icon.WorldX, 2));
+                    w.WriteNumber("worldY", Math.Round(icon.WorldY, 2));
+                    w.WriteBoolean("classified", classified);
+                    if (classified) w.WriteString("kind", kind.ToString());
+                    else w.WriteNull("kind");
+                    if (classified)
+                    {
+                        w.WriteBoolean("finishedRaw", MapIcons.IsFinished(icon, kind, entity, mark, harvestActivity));
+                        w.WriteBoolean("finishedWithExtra", MapIcons.IsFinished(icon, kind, enriched, mark, harvestActivity));
+                    }
+                    if (readError.Length > 0) w.WriteString("readError", readError);
+                    if (entity is { } e)
+                    {
+                        w.WriteStartObject("entity");
+                        w.WriteString("kind", e.Kind.ToString());
+                        w.WriteString("metadata", e.MetadataPath);
+                        w.WriteBoolean("isMonster", e.IsMonster);
+                        w.WriteBoolean("isAlive", e.IsAlive);
+                        w.WriteNumber("hp", e.Hp);
+                        w.WriteNumber("maxHp", e.MaxHp);
+                        w.WriteBoolean("isTargetable", e.IsTargetable);
+                        w.WriteBoolean("opened", (e.Kind & WorldEntityKind.Opened) != 0);
+                        w.WriteBoolean("hasTransitionable", e.HasTransitionable);
+                        w.WriteNumber("transitionableState", e.TransitionableState);
+                        w.WriteBoolean("isDestroyed", e.IsDestroyed);
+                        w.WriteBoolean("isLocked", e.IsLocked);
+                        w.WriteBoolean("isHovered", e.IsHovered);
+                        w.WriteEndObject();
+                    }
+                    else w.WriteNull("entity");
+                    if (extra is { } extraData)
+                    {
+                        w.WriteStartObject("extra");
+                        w.WriteBoolean("hasTransitionable", extraData.HasTransitionable);
+                        w.WriteNumber("transitionableState", extraData.TransitionableState);
+                        w.WriteBoolean("isStrongbox", extraData.IsStrongbox);
+                        w.WriteBoolean("isLocked", extraData.IsLocked);
+                        w.WriteBoolean("isDestroyed", extraData.IsDestroyed);
+                        w.WriteString("displayName", extraData.DisplayName ?? string.Empty);
+                        w.WriteEndObject();
+                    }
+                    else w.WriteNull("extra");
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                w.WriteStartArray("drawnIcons");
+                for (int i = 0; i < drawn.Length; i++)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("kind", drawn[i].Kind.ToString());
+                    w.WriteString("label", drawn[i].Label);
+                    w.WriteNumber("entityId", drawn[i].EntityId);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                w.WriteStartArray("targets");
+                for (int i = 0; i < targets.Length; i++)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("kind", targets[i].Kind.ToString());
+                    w.WriteString("label", targets[i].Label);
+                    w.WriteNumber("entityId", targets[i].EntityId);
+                    if (targets[i].IconKind is { } targetIconKind) w.WriteString("iconKind", targetIconKind.ToString());
+                    else w.WriteNull("iconKind");
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                w.WriteEndObject();
+            }
+            return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
         }
 
         private string HandlePerfAction(string? requestJson)

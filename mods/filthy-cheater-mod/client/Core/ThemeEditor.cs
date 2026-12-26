@@ -8,7 +8,9 @@ namespace FilthyCheater.Core;
 internal sealed class ThemeEditor
 {
     const string Default = "Default", Extension = ".hudtheme";
-    public const float MinFontSize = 10f, MaxFontSize = 32f, DefaultFontSize = 18f;
+    public const float MinFontSize = 10f, MaxFontSize = 32f;
+    // The settings panel is deliberately denser than overlays; only PanelFontSize changes its default to 14.
+    public const float DefaultPanelFontSize = 14f, DefaultOverlayFontSize = 18f;
     static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     sealed record Var(string Name, OverlayStyleVar Id, float Min, float Max, float X, float? Y = null);
@@ -130,8 +132,8 @@ internal sealed class ThemeEditor
     readonly CoreSettings _settings;
     readonly float[][] _vars = [.. Vars.Select(v => new[] { v.X, v.Y ?? 0f })];
     readonly float[][] _colors = [.. Colors.Select(c => c.Rgba.ToArray())];
-    float _panelFontSize = DefaultFontSize;
-    float _overlayFontSize = DefaultFontSize;
+    float _panelFontSize = DefaultPanelFontSize;
+    float _overlayFontSize = DefaultOverlayFontSize;
     string _newName = "我的新主题";
     string? _loaded;
 
@@ -178,8 +180,8 @@ internal sealed class ThemeEditor
         _loaded = name;
         for (int i = 0; i < Vars.Length; i++) _vars[i] = [Vars[i].X, Vars[i].Y ?? 0f];
         for (int i = 0; i < Colors.Length; i++) _colors[i] = [.. Colors[i].Rgba];
-        _panelFontSize = DefaultFontSize;
-        _overlayFontSize = DefaultFontSize;
+        _panelFontSize = DefaultPanelFontSize;
+        _overlayFontSize = DefaultOverlayFontSize;
         try
         {
             using JsonDocument json = JsonDocument.Parse(File.ReadAllText(FileOf(name)));
@@ -187,7 +189,12 @@ internal sealed class ThemeEditor
             for (int i = 0; i < Colors.Length; i++) Read(Colors[i].Id.ToString(), _colors[i], 0f, 1f);
             // "FontSize" was the single slider of the previous build; it seeds both new sizes.
             if (json.RootElement.TryGetProperty("FontSize", out JsonElement legacySize))
-                _panelFontSize = _overlayFontSize = ReadFontSize(legacySize, DefaultFontSize);
+            {
+                // A valid old single slider seeds both sizes (an explicit user choice). Invalid data falls back
+                // to each control's own new default instead of leaking the old 18 px into the panel.
+                _panelFontSize = ReadFontSize(legacySize, DefaultPanelFontSize);
+                _overlayFontSize = ReadFontSize(legacySize, DefaultOverlayFontSize);
+            }
             if (json.RootElement.TryGetProperty("PanelFontSize", out JsonElement panelSize))
                 _panelFontSize = ReadFontSize(panelSize, _panelFontSize);
             if (json.RootElement.TryGetProperty("OverlayFontSize", out JsonElement overlaySize))

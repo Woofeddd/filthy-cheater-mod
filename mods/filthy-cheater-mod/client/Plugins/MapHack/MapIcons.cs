@@ -234,6 +234,8 @@ internal static class MapIcons
     /// keeps life 1 but is no longer targetable; an idle shrine is targetable. Delve veins and Settlers map ores
     /// use the same interaction-target rule; a defeated Syndicate member is no longer alive. A Smuggler's Cache
     /// or strongbox is opened through the entity's Opened flag, also while the game still lists a hidden icon.
+    /// A completed Essence monolith is a dead, non-monster MinimapIcon marker; that death state is its completion
+    /// signal even when a new client has no reveal memory for the icon it hid.
     /// </summary>
     public static bool IsCompletedEntityIcon(MapIconKind kind, bool hasEntity, bool isAlive, bool isTargetable,
         bool isOpened = false)
@@ -242,27 +244,47 @@ internal static class MapIcons
         return kind switch
         {
             MapIconKind.Shrine or MapIconKind.Delve or MapIconKind.MapOre => !isTargetable,
-            MapIconKind.Syndicate => !isAlive,
+            MapIconKind.Syndicate or MapIconKind.Essence => !isAlive,
             MapIconKind.Smuggler or MapIconKind.Strongbox => isOpened,
             _ => false,
         };
     }
 
     /// <summary>
-    /// The single completion decision shared by the map-icon layer and the target (path) layer. A revealed icon that
-    /// the game hides again is finished for every kind. The per-kind entity rules only add fallbacks for icons the
-    /// game leaves visible (Shrine / Delve / MapOre) or whose marker entity is gone/dead.
+    /// WorldService.GetEntity returns the raw bridge snapshot. The Transitionable fields live in GetEntityExtra and
+    /// are only merged into snapshots by those WorldService paths that explicitly enrich them. Completion code uses
+    /// GetEntity, so it must apply the same authoritative extra metadata before asking whether a pump is finished.
+    /// Missing extra data must never fabricate a completed state.
     /// </summary>
+    public static WorldEntitySnapshot WithCompletionMetadata(WorldEntitySnapshot snapshot, WorldEntityExtraInfo? extra) =>
+        extra is null
+            ? snapshot
+            : snapshot with
+            {
+                HasTransitionable = extra.HasTransitionable,
+                TransitionableState = extra.TransitionableState,
+            };
+
     /// <summary>The Blight pump reaches Transitionable 4 on victory or defeat and hides its icon then.</summary>
     public static bool IsCompletedBlightTransition(bool hasTransitionable, int transitionableState) =>
         hasTransitionable && transitionableState >= 4;
 
-    public static bool IsFinished(in MinimapIconInfo icon, MapIconKind kind, WorldEntitySnapshot? entity, bool revealed)
+    /// <summary>
+    /// The single completion decision shared by the map-icon layer and the target (path) layer. A revealed icon that
+    /// the game hides again is finished for every kind. The per-kind entity rules only add fallbacks for icons the
+    /// game leaves visible (Shrine / Delve / MapOre / Syndicate), for a dead Essence marker, and for terminal world
+    /// state such as the Blight pump Transitionable=4 or an opened cache. Harvest anchors are complete exactly when
+    /// no active extractor / SoulTree signal remains: they must then be omitted from BOTH layers (and never renamed
+    /// to 区域出口). Return portals are classified as Exit before reaching this decision.
+    /// </summary>
+    public static bool IsFinished(in MinimapIconInfo icon, MapIconKind kind, WorldEntitySnapshot? entity,
+        bool revealed, bool harvestActive = true)
     {
         if (icon.IsHidden && revealed) return true;
+        if (kind == MapIconKind.Harvest && !harvestActive) return true;
         if (entity is not { } e) return false;
-        // The Blight pump's Transitionable state becomes 4 on victory or defeat; the core icon is hidden then,
-        // and this keeps it retired even when a fresh client session has not remembered the reveal yet.
+        // The enriched pump state becomes 4 on victory or defeat. Raw snapshots leave these properties at defaults;
+        // MapHack must pass WithCompletionMetadata(entity, GetEntityExtra(...)) here.
         if (kind == MapIconKind.Blight && IsCompletedBlightTransition(e.HasTransitionable, e.TransitionableState)) return true;
         bool opened = (e.Kind & WorldEntityKind.Opened) != 0;
         if (IsCompletedEntityIcon(kind, true, e.IsAlive, e.IsTargetable, opened)) return true;
@@ -323,6 +345,25 @@ internal static class MapIcons
         return iconId.StartsWith("HarvestCollector", StringComparison.OrdinalIgnoreCase)
             || iconId.Equals("HarvestPlantBoosterBlue", StringComparison.OrdinalIgnoreCase)
             || iconId.Equals("HarvestOshabiBoss", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// One Harvest-anchor decision for both the glyph/label layer and the target/path layer. Returns the effective
+    /// kind, or null when the anchor must be omitted. A return portal stays an ordinary Exit. A forward portal
+    /// (HarvestPortal, PlantBooster or a generic Exit carrying the grove name) is Harvest only while activity is
+    /// visible and is omitted when finished — never demoted/relabelled to Exit or 区域出口.
+    /// </summary>
+    public static MapIconKind? ResolveHarvestAnchor(string iconId, MapIconKind kind, string? nativeDisplayName,
+        bool harvestActivity)
+    {
+        if (kind == MapIconKind.Harvest)
+        {
+            if (IsReturnHarvestPortal(iconId, nativeDisplayName)) return MapIconKind.Exit;
+            return harvestActivity ? MapIconKind.Harvest : null;
+        }
+        if (kind == MapIconKind.Exit && IsHarvestGroveDisplayName(nativeDisplayName))
+            return harvestActivity ? MapIconKind.Harvest : null;
+        return kind;
     }
 
     /// <summary>
