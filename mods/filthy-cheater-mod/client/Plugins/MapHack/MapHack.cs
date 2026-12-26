@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
@@ -410,6 +410,9 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private long _lastIconRefreshMs;
         private long _lastIconLifecycleMs;
         private readonly Dictionary<uint, string?> _strongboxCache = [];
+        // Input size and final size of the most recent RefreshIcons pass (for the maphack_status latency context).
+        private int _lastMinimapIconCount;
+        private int _lastMapIconCount;
 
         // Phase 2 server monster snapshot state.
         private readonly Lock _serverGate = new();
@@ -1082,6 +1085,10 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         {
             if (_disposed) return;
             MapHackPerf.BeginFrame();
+            long perfRenderStart = Stopwatch.GetTimestamp();
+            long perfMark = perfRenderStart;
+            try
+            {
 
             SettingsSnapshot s = _settings;
             long now = Environment.TickCount64;
@@ -1091,6 +1098,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 ReloadSettings();
                 s = _settings;
             }
+            perfMark = MapHackPerf.Span(MapHackPerfSpan.Settings, perfMark);
 
             // Master switch OFF -> ZERO draw calls and zero game queries.
             if (!s.MapHack)
@@ -1109,6 +1117,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             finally
             {
                 MapHackPerf.Record(MapHackPerfStage.UiDetect, uiDetectTs);
+                perfMark = MapHackPerf.Span(MapHackPerfSpan.UiDetect, uiDetectTs);
             }
 
             string currentArea = _context.Game.World.CurrentAreaId;
@@ -1148,10 +1157,12 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 _terrainResetDueMs = 0;
                 ResetTerrainForDoorChange();
             }
+            perfMark = MapHackPerf.Span(MapHackPerfSpan.WorldRead, perfMark);
 
             // First-time geometry: collect the native snapshot, then let the worker build the walk grid and
             // extract contours; native height lookups are filled in small time-budgeted slices below.
             PumpTerrainWork(currentArea, playerWz);
+            perfMark = MapHackPerf.Span(MapHackPerfSpan.TerrainPump, perfMark);
 
             bool needMobs = s.MobDisplay || s.MobPacks || ((s.TraceLines || s.TargetIcons) && s.IsTargetEnabled(MapTargetKind.Boss));
             bool needTargets = (s.TraceLines || s.TargetIcons) && s.TraceTargetMask != 0;
@@ -1172,11 +1183,13 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 }
                 if (visibilityChanged) _lastIconRefreshMs = 0;
             }
+            perfMark = MapHackPerf.Span(MapHackPerfSpan.Lifecycle, perfMark);
             if (needTargets && _targets.Length > 0 && now - _lastTargetLivenessMs >= TargetLivenessIntervalMs)
             {
                 _lastTargetLivenessMs = now;
                 PruneFinishedTargets();
             }
+            perfMark = MapHackPerf.Span(MapHackPerfSpan.TargetLiveness, perfMark);
             bool pathWanted = s.TraceLines && s.TraceTargetMask != 0 && _walkGrid is not null && _targets.Length > 0;
 
             // Re-plan only for a valid move beyond the threshold, or after a target/terrain change (which sets _pathDirty).
@@ -1307,6 +1320,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 _lastLargeMapProbeMs = now;
                 _largeMapOpen = DetectLargeMapOpen();
             }
+            perfMark = MapHackPerf.Span(MapHackPerfSpan.SchedulingAndTasks, perfMark);
 
             // Measure pure per-frame render work (target < 1 ms).
             long t0 = Stopwatch.GetTimestamp();
@@ -1333,7 +1347,9 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             {
                 if (s.Reveal && _contours.Length > 0)
                 {
+                    long revealTs = Stopwatch.GetTimestamp();
                     MapHackDraw.DrawReveal(ui, in proj, _contours);
+                    MapHackPerf.Record(MapHackPerfStage.DrawReveal, revealTs);
                 }
 
                 // Only target icons actually being drawn may suppress the overlapping map icon: with target icons
@@ -1341,7 +1357,9 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 MapTarget[] drawnTargets = s.TargetIcons && s.TraceTargetMask != 0 ? _targets : [];
                 if (s.MapIcons && _icons.Length > 0)
                 {
+                    long iconsTs = Stopwatch.GetTimestamp();
                     MapIcons.Draw(ui, in proj, _icons, s.IconScale, s.IconLabels, drawnTargets);
+                    MapHackPerf.Record(MapHackPerfStage.DrawIcons, iconsTs);
                 }
 
                 if ((s.TraceLines || s.TargetIcons) && s.TraceTargetMask != 0)
@@ -1349,27 +1367,37 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                     MapHackPath.TracePath[] paths = _tracePaths;
                     if (s.TraceLines && paths.Length > 0)
                     {
+                        long traceTs = Stopwatch.GetTimestamp();
                         MapHackDraw.DrawTraceLines(ui, in proj, paths);
+                        MapHackPerf.Record(MapHackPerfStage.DrawTraceLines, traceTs);
                     }
                     if (s.TargetIcons && _targets.Length > 0)
                     {
+                        long targetsTs = Stopwatch.GetTimestamp();
                         MapHackDraw.DrawTargets(ui, in proj, _targets);
+                        MapHackPerf.Record(MapHackPerfStage.DrawTargets, targetsTs);
                     }
                 }
 
                 if (s.MobDisplay && _mobs.Length > 0)
                 {
+                    long mobsTs = Stopwatch.GetTimestamp();
                     MapHackDraw.DrawMobs(ui, in proj, _mobs, s.MobMinRarity);
+                    MapHackPerf.Record(MapHackPerfStage.DrawMobs, mobsTs);
                 }
 
                 if (s.MobPacks && _packs.Length > 0)
                 {
+                    long packsTs = Stopwatch.GetTimestamp();
                     MapHackDraw.DrawPacks(ui, in proj, _packs);
+                    MapHackPerf.Record(MapHackPerfStage.DrawPacks, packsTs);
                 }
 
                 if (s.RedStarLoot && _loot.Length > 0)
                 {
+                    long lootTs = Stopwatch.GetTimestamp();
                     MapHackDraw.DrawTargets(ui, in proj, _loot);
+                    MapHackPerf.Record(MapHackPerfStage.DrawLoot, lootTs);
                 }
             }
             finally
@@ -1379,11 +1407,17 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
 
             double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
             MapHackPerf.RecordMs(MapHackPerfStage.Draw, ms);
+            MapHackPerf.RecordSpanFrom(MapHackPerfSpan.Draw, t0);
             _drawMsLast = ms;
             _drawMsAvg = _framesMeasured == 0 ? ms : (_drawMsAvg * 0.94 + ms * 0.06);
             if (ms > _drawMsPeak) _drawMsPeak = ms;
             _lastOverlayFps = ovState.Fps;
             _framesMeasured++;
+            }
+            finally
+            {
+                MapHackPerf.EndRender(perfRenderStart);
+            }
         }
 
         private void ResetAdaptiveRefreshIntervals()
@@ -2101,6 +2135,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         {
             var found = new List<MapIcon>(64);
             IReadOnlyList<MinimapIconInfo> icons = GetMinimapIconsCached();
+            _lastMinimapIconCount = icons.Count;
             bool hasHarvestActivity = HasVisibleHarvestActivity(icons);
             uint seenEventKinds = 0;
             for (int i = 0; i < icons.Count; i++)
@@ -2150,19 +2185,24 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
 
             if ((mask & (1u << (int)MapIconKind.Strongbox)) == 0)
             {
+                _lastMapIconCount = found.Count;
                 _icons = [.. found];
                 return;
             }
 
             // Strongboxes among the chests the client knows (named: "Arcanist's Strongbox"); opened ones drop out.
+            long chestQueryTs = Stopwatch.GetTimestamp();
             IReadOnlyList<WorldEntitySnapshot> chests = _context.Game.World.GetEntities(new WorldEntityQuery(
                 RequiredKind: WorldEntityKind.Chest, ExcludedKind: WorldEntityKind.ClientOnly));
+            MapHackPerf.Record(MapHackPerfStage.IconChestQuery, chestQueryTs);
             for (int i = 0; i < chests.Count; i++)
             {
                 WorldEntitySnapshot c = chests[i];
                 if (!_strongboxCache.TryGetValue(c.EntityId, out string? name))
                 {
+                    long chestNameTs = Stopwatch.GetTimestamp();
                     WorldEntityExtraInfo? extra = _context.Game.World.GetEntityExtra(c.EntityId);
+                    MapHackPerf.Record(MapHackPerfStage.IconChestName, chestNameTs);
                     string displayName = extra?.DisplayName?.Trim() ?? string.Empty;
                     bool localizedName = false;
                     foreach (char ch in displayName) if (ch >= '\u2e80') { localizedName = true; break; }
@@ -2188,12 +2228,15 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             }
             if (_strongboxCache.Count > 4096) _strongboxCache.Clear();
             DropGenericStrongboxesWithNamedNeighbor(found);
+            _lastMapIconCount = found.Count;
             _icons = [.. found];
         }
 
         private bool IsFinishedIcon(in MinimapIconInfo icon, MapIconKind kind)
         {
+            long entityTs = Stopwatch.GetTimestamp();
             WorldEntitySnapshot? entity = _context.Game.World.GetEntity(icon.EntityId);
+            MapHackPerf.Record(MapHackPerfStage.IconEntityLookup, entityTs);
             return MapIcons.IsFinished(icon, kind, entity, _revealedIconIds.Contains(icon.EntityId));
         }
 
@@ -2483,6 +2526,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
         private string NativeDisplayName(uint entityId)
         {
             if (entityId == 0) return string.Empty;
+            long entityTs = Stopwatch.GetTimestamp();
             try
             {
                 WorldEntityExtraInfo? extra = _context.Game.World.GetEntityExtra(entityId);
@@ -2492,6 +2536,10 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             catch
             {
                 return string.Empty;
+            }
+            finally
+            {
+                MapHackPerf.Record(MapHackPerfStage.IconDisplayName, entityTs);
             }
         }
 
@@ -2830,6 +2878,10 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 w.WriteNumber("drawMsLast", Math.Round(_drawMsLast, 3));
                 w.WriteNumber("drawMsAvg", Math.Round(_drawMsAvg, 3));
                 w.WriteNumber("drawMsPeak", Math.Round(_drawMsPeak, 3));
+                w.WriteNumber("renderMsLast", Math.Round(MapHackPerf.LastRenderMs, 4));
+                w.WriteNumber("unaccountedMsLast", Math.Round(MapHackPerf.LastUnaccountedMs, 4));
+                w.WriteNumber("lastMinimapIconCount", _lastMinimapIconCount);
+                w.WriteNumber("lastMapIconCount", _lastMapIconCount);
                 w.WriteNumber("fps", Math.Round(_lastOverlayFps, 1));
                 w.WriteNumber("pathMsLast", Math.Round(_pathMsLast, 2));
                 w.WriteBoolean("hiddenByNativeUi", _nativeUiHidden);
