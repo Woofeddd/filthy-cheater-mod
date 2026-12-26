@@ -533,13 +533,17 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 }
             }
             long now = Environment.TickCount64;
-            if (!scanTree && now - _lastNativeUiQuickProbeMs >= NativeUiQuickProbeIntervalMs)
+            // While _nativeUiLargeOverlay is true, scanTree is requested every probe. Recheck the bounded marker probe
+            // then too: otherwise the generic full-tree walk (whose size bounds exclude the Betrayal board) clears
+            // the flag between 200 ms quick ticks. Live status showed hidden=true but largeOverlay flapping true/false
+            // and width/height alternately 4814x3104 and 0. The board must keep one stable blocking snapshot until close.
+            if (scanTree || now - _lastNativeUiQuickProbeMs >= NativeUiQuickProbeIntervalMs)
             {
                 // Most Alva / Incursion dialogues and the temple plan are large native top-level panels with no
                 // GamePanel flag or ScreenChanged event. A shallow scan is cheap enough to poll often; the full
                 // 4096-control walk stays on the slow fallback so it cannot stall the main thread.
                 _lastNativeUiQuickProbeMs = now;
-                if (IsLargeNativeUiOverlayOpenTopLevel(out float quickWidth, out float quickHeight))
+                if (!scanTree && IsLargeNativeUiOverlayOpenTopLevel(out float quickWidth, out float quickHeight))
                 {
                     _nativeUiBlockingPanel = GamePanel.None;
                     _nativeUiLargeOverlay = true;
@@ -551,7 +555,8 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 if (IsKnownNativePopupOpen(out float popupWidth, out float popupHeight))
                 {
                     // A client-created dialog without a GamePanel flag and possibly outside the big-window size
-                    // range (for example 升华试炼). It can be nested below HUD's direct children.
+                    // range (for example 升华试炼 or the Betrayal investigation board). It can be nested below
+                    // HUD's direct children. Keep its blocking geometry stable on every scanTree probe.
                     _nativeUiBlockingPanel = GamePanel.None;
                     _nativeUiLargeOverlay = true;
                     _nativeUiAtlas = false;
@@ -608,12 +613,13 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             return false;
         }
 
-        private static readonly string[] NativePopupTitleMarkers = ["升华试炼"];
-
         /// <summary>
-        /// Bounded tree probe for known client-created dialogs whose title text is stable (the Labyrinth trial window
-        /// is not a GamePanel and its geometry may not pass the generic big-window filter). The scan stops as soon as a
-        /// title is found; it is cheap enough for the 200 ms quick-probe cadence.
+        /// Bounded breadth-first probe for known native windows without a GamePanel flag: the Labyrinth trial title
+        /// text (geometry may not pass the generic big-window filter) and the Betrayal investigation board's native
+        /// BetrayalTraitorInfo card controls (its 4814x3104 container is too large for that filter). BFS reaches the
+        /// depth-4 Betrayal controls before descending into the huge HUD/label subtrees; the scan stops immediately
+        /// when a marker is visible, so it is cheap enough for the 200 ms quick-probe cadence. Hidden subtrees are
+        /// skipped and the normal-state baseline has no matching control.
         /// </summary>
         private bool IsKnownNativePopupOpen(out float width, out float height)
         {
@@ -623,48 +629,64 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             {
                 IUiControl? root = _context.Game.Ui.GetRootControl();
                 if (root is null) return false;
-                var stack = new Stack<(IUiControl Control, int Depth)>();
-                stack.Push((root, 0));
+                var queue = new Queue<(IUiControl Control, int Depth)>();
+                queue.Enqueue((root, 0));
                 int visited = 0;
-                while (stack.Count > 0 && visited < 500)
+                while (queue.Count > 0 && visited < 1024)
                 {
-                    (IUiControl control, int depth) = stack.Pop();
+                    (IUiControl control, int depth) = queue.Dequeue();
                     try
                     {
                         if (!control.Visible) continue;
                         visited++;
-                        string text = control.Text;
-                        if (!string.IsNullOrEmpty(text))
+                        string id = control.Id ?? string.Empty;
+                        string text = control.Text ?? string.Empty;
+                        if (MapIcons.IsKnownNativeBlockingMarker(id, text))
                         {
-                            bool matched = false;
-                            for (int i = 0; i < NativePopupTitleMarkers.Length; i++)
-                                if (text.Contains(NativePopupTitleMarkers[i], StringComparison.Ordinal)) { matched = true; break; }
-                            if (matched)
+                            width = control.Rect.Width;
+                            height = control.Rect.Height;
+                            if (id.Length > 0)
                             {
-                                // Report the size of the visible dialog ancestor, not the title label itself.
-                                IUiControl? parent = control;
-                                for (int up = 0; up < 6 && parent is not null; up++)
+                                // BetrayalTraitorInfo is a card inside the actual board container; report that container.
+                                try
                                 {
-                                    try
+                                    IUiControl? container = control.Parent;
+                                    if (container is not null)
                                     {
-                                        UiRect rect = parent.Rect;
-                                        if (rect.Width >= 400f && rect.Height >= 400f)
+                                        UiRect cr = container.Rect;
+                                        if (cr.Width >= width && cr.Height >= height)
                                         {
-                                            width = rect.Width;
-                                            height = rect.Height;
+                                            width = cr.Width;
+                                            height = cr.Height;
                                             return true;
                                         }
-                                        parent = parent.Parent;
                                     }
-                                    catch { break; }
                                 }
-                                return true;
+                                catch { }
                             }
+                            // For text/title dialogs report the visible dialog ancestor, not the small title label itself.
+                            IUiControl? parent = control;
+                            for (int up = 0; up < 6 && parent is not null; up++)
+                            {
+                                try
+                                {
+                                    UiRect rect = parent.Rect;
+                                    if (rect.Width >= 400f && rect.Height >= 400f)
+                                    {
+                                        width = rect.Width;
+                                        height = rect.Height;
+                                        return true;
+                                    }
+                                    parent = parent.Parent;
+                                }
+                                catch { break; }
+                            }
+                            return true;
                         }
                         if (depth < 12)
                         {
                             IReadOnlyList<IUiControl> children = control.GetChildren();
-                            for (int i = children.Count - 1; i >= 0; i--) stack.Push((children[i], depth + 1));
+                            for (int i = 0; i < children.Count; i++) queue.Enqueue((children[i], depth + 1));
                         }
                     }
                     catch
@@ -2977,6 +2999,7 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
             w.WriteNumber("rootHandle", root is null ? 0 : (long)root.NativeHandle);
             w.WriteNumber("hudHandle", hud is null ? 0 : (long)hud.NativeHandle);
             w.WriteNumber("minimapHandle", minimap is null ? 0 : (long)minimap.NativeHandle);
+            try { w.WriteString("activePanels", _context.Game.Screens.ActivePanels.ToString()); } catch { }
 
             var seen = new HashSet<long>();
             var rows = new List<(double Area, int Depth, long Handle, long Parent, string Type, string Id, string Text, float X, float Y, float W, float H, bool Visible)>();
@@ -3049,6 +3072,30 @@ internal sealed class MapHack : BaseSettingsPlugin<MapHackSettings>
                 w.WriteEndObject();
             }
             w.WriteEndArray();
+            // On-demand diagnosis also keeps every visited visible row (top[] stays the unchanged 30-row preview).
+            // The compact size-sorted preview is dominated by the HUD/root, which hid the native BetrayalTraitorsWindow
+            // in its 468-row tree. Full rows let us identify an unlisted panel by its geometry/children without guessing.
+            w.WritePropertyName("rows");
+            w.WriteStartArray();
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var rr = rows[i];
+                w.WriteStartObject();
+                w.WriteNumber("area", Math.Round(rr.Area, 1));
+                w.WriteNumber("depth", rr.Depth);
+                w.WriteNumber("handle", rr.Handle);
+                w.WriteNumber("parent", rr.Parent);
+                w.WriteString("type", rr.Type);
+                w.WriteString("id", rr.Id);
+                w.WriteString("text", rr.Text);
+                w.WriteNumber("x", Math.Round(rr.X, 2));
+                w.WriteNumber("y", Math.Round(rr.Y, 2));
+                w.WriteNumber("w", Math.Round(rr.W, 2));
+                w.WriteNumber("h", Math.Round(rr.H, 2));
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteNumber("rowCount", rows.Count);
             w.WriteNumber("walkMs", Math.Round(Stopwatch.GetElapsedTime(started).TotalMilliseconds, 3));
         }
 

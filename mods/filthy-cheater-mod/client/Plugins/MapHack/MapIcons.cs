@@ -316,6 +316,29 @@ internal static class MapIcons
         || iconId.Equals("SumgglersCache", StringComparison.OrdinalIgnoreCase)
         || iconId.Equals("SmugglersCache", StringComparison.OrdinalIgnoreCase);
 
+    private static readonly string[] NativePopupTitleMarkers = ["升华试炼"];
+    // Native Betrayal board card widgets. Verified live 2026-12-26: 16 visible BetrayalTraitorInfo controls
+    // (350–442 UI units square) exist while the page is open; a normal-state full tree contains none.
+    // BetrayalTraitorsWindow has no GamePanel flag (ActivePanels was only Hud,Minimap), and its root container
+    // is 4814x3104 at depth3, so both IsPanelOpen and the generic big-window bounds miss it.
+    private static readonly string[] NativePopupControlIdMarkers = ["BetrayalTraitorInfo"];
+
+    /// <summary>
+    /// Pure marker predicate for the bounded native-UI probe: the Betrayal investigation board's traitor card id or
+    /// the existing Labyrinth trial title. Exact id match (not the legend button or loose contains); the probe itself
+    /// additionally requires the control to be visible and reachable in the UI tree.
+    /// </summary>
+    public static bool IsKnownNativeBlockingMarker(string? id, string? text)
+    {
+        if (!string.IsNullOrEmpty(id))
+            for (int i = 0; i < NativePopupControlIdMarkers.Length; i++)
+                if (string.Equals(id, NativePopupControlIdMarkers[i], StringComparison.Ordinal)) return true;
+        if (!string.IsNullOrEmpty(text))
+            for (int i = 0; i < NativePopupTitleMarkers.Length; i++)
+                if (text.Contains(NativePopupTitleMarkers[i], StringComparison.Ordinal)) return true;
+        return false;
+    }
+
     /// <summary>
     /// LocalExile creates the Harvest portal as a plain AreaTransition (generic Entrance icon). Only a generic exit
     /// with this native display name is the Sacred Grove portal; ordinary entrances keep Exit/区域入口.

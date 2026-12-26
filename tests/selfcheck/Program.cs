@@ -274,6 +274,17 @@ finally
 {
     try { Directory.Delete(themeDir, recursive: true); } catch { }
 }
+// Live full-tree comparison 2026-12-26: the open Betrayal board had 16 visible BetrayalTraitorInfo controls;
+// the normal hideout dump had none. It has no GamePanel flag and its container (4814x3104) misses the generic bounds.
+Check(MapIcons.IsKnownNativeBlockingMarker("BetrayalTraitorInfo", "")
+    && MapIcons.IsKnownNativeBlockingMarker("", "升华试炼(Trial of Ascendancy)")
+    && MapIcons.IsKnownNativeBlockingMarker("", "升华试炼"),
+    "native blocking markers: Betrayal traitor card id and existing ascendancy trial title");
+Check(!MapIcons.IsKnownNativeBlockingMarker("HUD", "背叛者帮助")
+    && !MapIcons.IsKnownNativeBlockingMarker("betrayal_legend_button", "")
+    && !MapIcons.IsKnownNativeBlockingMarker("BetrayalTraitorInfoChild", "地图")
+    && !MapIcons.IsKnownNativeBlockingMarker("betrayaltraitorinfo", ""),
+    "native blocking markers are exact names, not HUD/legend buttons, prefixes or loose case matches");
 if (args is ["maphack-icons"]) { Console.WriteLine("all ok"); return; }
 
 var map = new MapHackSettings();
